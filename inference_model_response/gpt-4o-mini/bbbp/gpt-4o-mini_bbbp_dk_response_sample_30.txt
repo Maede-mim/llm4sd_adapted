@@ -1,0 +1,184 @@
+Rule 1: If the molecule contains a bromine atom or a sulfonamide group, it may indicate potential BBBP activity. This structural feature is observed in several label-1 molecules.  
+Rule 2: If the molecular structure includes multiple nitrogen atoms in a cyclic arrangement, it may enhance the likelihood of BBBP activity. This pattern is present in various label-1 compounds.  
+Rule 3: If the molecule has a significant number of aromatic rings or conjugated systems, it may increase lipophilicity and facilitate BBBP penetration. This characteristic is common among many label-1 structures.
+
+================================
+
+Rule 1: If the molecule contains a nitrogen atom in a heterocyclic ring, it may indicate potential BBBP activity. This structural feature is present in several label-1 molecules.  
+Rule 2: If the molecular structure has multiple aromatic rings with substituents that enhance lipophilicity, it may increase the likelihood of BBBP activity. This pattern is observed in various label-1 compounds.  
+Rule 3: If the molecule features a combination of amine groups and carbonyl functionalities, it may contribute to BBBP activity. This characteristic is noted in several molecules labeled as 1.
+
+================================
+
+Rule 1: If the molecule contains a carbon chain with multiple aromatic rings, it may indicate BBBP activity. This structural feature is present in several label-1 molecules.  
+Rule 2: If the molecular structure includes nitrogen-containing heterocycles, it may enhance BBBP activity. This pattern is observed in multiple compounds labeled as 1.  
+Rule 3: If the molecule has substituents such as halogens or functional groups that can increase lipophilicity, it may contribute to BBBP activity. This characteristic is noted in several label-1 structures.
+
+================================
+
+Rule 1: If the molecule contains multiple aromatic rings connected by conjugated double bonds, it may indicate a higher likelihood of being BBBP. This structural feature is present in several label-1 molecules.  
+Rule 2: If the molecular structure includes a nitrogen atom in a heterocyclic ring, it may contribute to BBBP activity. This pattern is observed in multiple molecules labeled as 1.  
+Rule 3: If the molecule has substituents such as halogens or functional groups like sulfonamides, it may enhance BBBP properties. This is evident in several label-1 compounds.
+
+================================
+
+Rule 1: If the molecule contains multiple aromatic rings with substituents such as halogens or nitrogen, it may indicate a higher likelihood of being BBBP. This structural feature is observed in several label-1 molecules.  
+Rule 2: If the molecular structure includes a combination of amide groups and cyclic structures, it may enhance the potential for BBBP activity. This pattern is prevalent in many molecules labeled as 1.  
+Rule 3: If the molecule has a significant number of functional groups that can form hydrogen bonds, such as hydroxyl or amine groups, it may increase the likelihood of BBBP activity. This characteristic is noted in various label-1 compounds.
+
+================================
+
+Rule 1: If the molecule contains a branched alkyl chain and a nitrogen atom in its structure, it may be associated with BBBP activity. This pattern is observed in several label-1 molecules.  
+Rule 2: If the molecular structure includes multiple aromatic rings and functional groups such as amides or esters, it may indicate a higher likelihood of BBBP activity. This is evident in various label-1 examples.  
+Rule 3: If the molecule has a complex cyclic structure with multiple stereocenters and substituents, it may enhance its potential for BBBP activity. This structural feature is present in several molecules labeled as 1.
+
+================================
+
+Rule 1: If the molecule contains multiple halogen substituents, particularly chlorine or fluorine, it may indicate a higher likelihood of being BBBP. This pattern is observed in several label-1 molecules.  
+Rule 2: If the molecular structure features a combination of aromatic rings and nitrogen-containing heterocycles, it may enhance the potential for BBBP activity. This structural characteristic is present in many label-1 compounds.  
+Rule 3: If the molecule has a significant number of functional groups such as amines, carbonyls, or hydroxyls, it may increase the likelihood of BBBP activity. This trend is noted in various label-1 examples.
+
+================================
+
+Rule 1: If the molecule contains a conjugated system with multiple double bonds and aromatic rings, it may exhibit BBBP activity. This structural feature is common in several label-1 molecules.  
+Rule 2: If the molecular structure includes nitrogen-containing heterocycles or amine groups, it may contribute to BBBP activity. This pattern is observed in many compounds labeled as 1.  
+Rule 3: If the molecule has substituents such as halogens or functional groups that enhance lipophilicity, it may increase the likelihood of BBBP activity. This characteristic is present in various label-1 structures.
+
+================================
+
+Rule 1: If the molecule contains a conjugated system of double bonds and aromatic rings, it may exhibit BBBP activity. This structural feature is common in several label-1 molecules. 
+
+Rule 2: If the molecular structure includes a nitrogen-containing heterocycle, it may contribute to BBBP activity. This pattern is observed in multiple label-1 compounds.
+
+Rule 3: If the molecule has a branched alkyl chain attached to a carbonyl group, it may enhance BBBP activity. This characteristic is present in various label-1 structures.
+
+================================
+
+Rule 1: If the molecule contains a branched alkyl chain with at least three carbon atoms, it may be classified as BBBP. This structural feature is observed in several label-1 molecules.  
+Rule 2: If the molecular structure includes multiple aromatic rings or heterocycles, it may indicate a higher likelihood of BBBP activity. This pattern is present in various label-1 compounds.  
+Rule 3: If the molecule has functional groups such as amines or amides in conjunction with cyclic structures, it may enhance BBBP potential. This combination is found in numerous label-1 examples.
+
+================================
+
+Rule 1: If the molecule contains multiple aromatic rings with halogen substituents, it may indicate a higher likelihood of being BBBP. This structural feature is observed in several label-1 molecules.  
+Rule 2: If the molecular structure includes a nitrogen-containing heterocyclic ring, it may enhance the potential for BBBP activity. This pattern is present in numerous label-1 compounds.  
+Rule 3: If the molecule has a significant number of functional groups such as amides or sulfonamides, it may increase the likelihood of being classified as BBBP. This characteristic is noted in various label-1 structures.
+
+================================
+
+Rule 1: If the molecule contains a nitrogen atom in a heterocyclic ring structure, it may indicate potential BBBP activity. This is observed in several label-1 molecules.  
+Rule 2: If the molecular structure features multiple aromatic rings or conjugated systems, it may enhance lipophilicity, suggesting a higher likelihood of BBBP activity. This pattern is prevalent in many label-1 compounds.  
+Rule 3: If the molecule has functional groups such as amines or carbonyls adjacent to cyclic structures, it may contribute to BBBP activity. This structural characteristic is noted in various label-1 examples.
+
+================================
+
+Rule 1: If the molecule contains a long aliphatic chain combined with aromatic systems, it may indicate BBBP activity. This structural feature is observed in several label-1 molecules.  
+Rule 2: If the molecule has multiple nitrogen atoms in its structure, particularly in cyclic forms, it may enhance BBBP activity. This pattern is present in various label-1 compounds.  
+Rule 3: If the molecule features halogen substituents on aromatic rings, it may contribute to BBBP activity. This characteristic is noted in several molecules labeled as 1.
+
+================================
+
+Rule 1: If the molecule contains a nitrogen atom in a cyclic structure, it may indicate potential BBBP activity. This structural feature is observed in several label-1 molecules.  
+Rule 2: If the molecule has multiple aromatic rings or substituents with electron-withdrawing groups, it may enhance lipophilicity and contribute to BBBP activity. This pattern is evident in many label-1 compounds.  
+Rule 3: If the molecule features a combination of aliphatic chains and functional groups such as amides or sulfonamides, it may increase the likelihood of BBBP activity. This characteristic is present in various label-1 structures.
+
+================================
+
+Rule 1: If the molecule contains a nitrogen atom in a heterocyclic ring structure, it may indicate potential BBB penetration. This is observed in several label-1 molecules.  
+Rule 2: If the molecular structure features multiple aromatic rings connected by aliphatic chains, it may enhance lipophilicity, suggesting a higher likelihood of BBB permeability. This pattern is prevalent in many label-1 compounds.  
+Rule 3: If the molecule has substituents such as halogens or functional groups that can form hydrogen bonds, it may influence its ability to cross the blood-brain barrier, as seen in various label-1 examples.
+
+================================
+
+Rule 1: If the molecule contains a chloro substituent on an aromatic ring, it may indicate a potential for BBBP activity. This structural feature is observed in several label-1 molecules.  
+Rule 2: If the molecular structure includes multiple nitrogen atoms in a cyclic arrangement, it may enhance the likelihood of BBBP activity. This pattern is present in various compounds labeled as 1.  
+Rule 3: If the molecule has a branched alkyl chain connected to a carbonyl group, it may contribute to BBBP activity. This characteristic is found in several molecules with label 1.
+
+================================
+
+Rule 1: If the molecule contains a nitrogen atom in a cyclic structure, it may indicate a potential for BBBP activity. This is observed in several label-1 molecules that feature such nitrogen-containing rings.
+
+Rule 2: If the molecular structure includes multiple aromatic rings, especially those with halogen substitutions, it may enhance BBBP activity. This pattern is evident in several compounds labeled as 1.
+
+Rule 3: If the molecule has a branched alkyl chain attached to a carbonyl or ester functional group, it may contribute to BBBP activity. This structural feature is present in various label-1 compounds.
+
+================================
+
+Rule 1: If the molecule contains a nitrogen atom in a cyclic structure, it may indicate potential BBBP activity. This is observed in several label-1 molecules where nitrogen is part of a ring system.  
+Rule 2: If the molecular structure features multiple aromatic rings, it may enhance lipophilicity and contribute to BBBP activity. This pattern is prevalent in many label-1 compounds.  
+Rule 3: If the molecule has substituents such as halogens or electron-withdrawing groups on aromatic systems, it may increase the likelihood of BBBP activity. This is evident in several label-1 examples where such groups are present.
+
+================================
+
+Rule 1: If the molecule contains a carbonyl group (C=O) adjacent to an amine or amide, it may indicate potential BBB penetration. This structural feature is observed in several label-1 molecules.  
+Rule 2: If the molecular structure includes multiple aromatic rings or heterocycles, it may enhance lipophilicity, suggesting a higher likelihood of BBB permeability. This pattern is prevalent in many label-1 compounds.  
+Rule 3: If the molecule has a branched aliphatic chain connected to a cyclic structure, it may facilitate BBB crossing due to increased hydrophobic interactions. This characteristic is noted in several molecules labeled as 1.
+
+================================
+
+Rule 1: If the molecule contains a carbon chain with branching and functional groups such as amides or esters, it may indicate BBBP activity. This structural feature is observed in several label-1 molecules.  
+Rule 2: If the molecular structure includes multiple aromatic rings or heterocycles with nitrogen, it may enhance BBBP permeability. This pattern is present in numerous label-1 compounds.  
+Rule 3: If the molecule has substituents that include halogens or electron-withdrawing groups, it may contribute to BBBP activity. This characteristic is noted in various label-1 structures.
+
+================================
+
+Rule 1: If the molecule contains a nitrogen atom in a cyclic structure, it may indicate potential BBBP activity. This structural feature is observed in several label-1 molecules.  
+Rule 2: If the molecular structure includes multiple aromatic rings, it may enhance lipophilicity and contribute to BBBP activity. This pattern is prevalent in many compounds labeled as 1.  
+Rule 3: If the molecule has a carbonyl group (C=O) adjacent to a nitrogen atom, it may facilitate BBB penetration and is often found in label-1 compounds.
+
+================================
+
+Rule 1: If the molecule contains a nitrogen atom in a heterocyclic ring structure, it may indicate potential BBB penetration. This is observed in several label-1 molecules.  
+Rule 2: If the molecular structure features multiple aromatic rings or conjugated systems, it may enhance lipophilicity and facilitate BBB permeability. This characteristic is present in many label-1 compounds.  
+Rule 3: If the molecule has a branched aliphatic chain or specific functional groups like amines or carbonyls, it may contribute to its ability to cross the BBB. This pattern is noted in various label-1 structures.
+
+================================
+
+Rule 1: If the molecule contains a conjugated system of aromatic rings, it may exhibit BBBP activity. This structural feature is commonly found in molecules labeled as 1.  
+Rule 2: If the molecule has a nitrogen-containing heterocyclic ring, it may contribute to BBBP activity. This pattern is observed in several label-1 molecules.  
+Rule 3: If the molecule has a hydroxyl group (-OH) attached to an aromatic ring, it may enhance BBBP activity. This characteristic is present in multiple molecules with label 1.
+
+================================
+
+Rule 1: If the molecule contains a carbon chain with multiple nitrogen atoms and aromatic rings, it may exhibit BBBP activity. This structural feature is common in several label-1 molecules.  
+Rule 2: If the molecular structure includes halogen substituents on aromatic systems, it may enhance BBBP activity. This pattern is observed in multiple compounds labeled as 1.  
+Rule 3: If the molecule has a combination of carbonyl groups and cyclic structures, it may contribute to BBBP activity. This characteristic is present in various label-1 compounds.
+
+================================
+
+Rule 1: If the molecule contains multiple aromatic rings, it may indicate a higher likelihood of being BBBP. This structural feature is commonly observed in molecules labeled as 1.  
+Rule 2: If the molecular structure includes nitrogen-containing heterocycles, it may enhance the potential for BBBP activity. This pattern is frequently found in several label-1 molecules.  
+Rule 3: If the molecule has a branched aliphatic chain connected to an aromatic system, it may increase the likelihood of BBBP. This characteristic appears in numerous compounds with label 1.
+
+================================
+
+Rule 1: If the molecule contains multiple aromatic rings, it may indicate a higher likelihood of being BBBP. This structural feature is common in several label-1 molecules.  
+Rule 2: If the molecule has a nitrogen atom in a cyclic structure, it may contribute to BBBP activity. This pattern is observed in various label-1 compounds.  
+Rule 3: If the molecule features a carbon chain with branching and functional groups such as amides or hydroxyls, it may enhance BBBP properties. This characteristic is present in numerous label-1 examples.
+
+================================
+
+Rule 1: If the molecule contains a conjugated system with multiple aromatic rings, it may exhibit BBBP activity. This structural feature is commonly found in several label-1 molecules.  
+Rule 2: If the molecule has a nitrogen-containing heterocyclic ring, it may contribute to BBBP activity. This pattern is observed in various compounds labeled as 1.  
+Rule 3: If the molecule has a branched aliphatic chain with functional groups such as amides or esters, it may enhance BBBP activity. This characteristic is present in multiple label-1 structures.
+
+================================
+
+Rule 1: If the molecule contains a carbonyl group (C=O) adjacent to a nitrogen atom, it may indicate potential BBBP activity. This structural feature is present in several label-1 molecules.  
+Rule 2: If the molecular structure includes multiple aromatic rings or fused ring systems, it may enhance lipophilicity and contribute to BBBP activity. This pattern is observed in numerous label-1 compounds.  
+Rule 3: If the molecule has a tertiary amine or a cyclic amine structure, it may facilitate penetration through the blood-brain barrier, suggesting a likelihood of BBBP activity. This characteristic is found in various label-1 examples.
+
+================================
+
+Rule 1: If the molecule contains a sulfonamide group (-SO2NH-), it may not be BBBP. This structural feature is associated with label 0 in the provided data.  
+Rule 2: If the molecular structure includes multiple aromatic rings connected by conjugated double bonds, it may indicate a higher likelihood of being BBBP. This pattern is observed in several label-1 molecules.  
+Rule 3: If the molecule has a nitrogen atom in a heterocyclic ring structure, it may contribute to BBBP activity. This characteristic is present in multiple label-1 compounds.
+
+================================
+
+Rule 1: If the molecule contains a nitrogen atom in a heterocyclic ring structure, it may indicate potential BBBP activity. This is observed in several label-1 molecules.  
+Rule 2: If the molecular structure features multiple aromatic rings or conjugated systems, it may enhance lipophilicity and contribute to BBBP activity. This pattern is evident in many label-1 compounds.  
+Rule 3: If the molecule has a branched aliphatic chain connected to a cyclic structure, it may facilitate BBB penetration and is often associated with label-1 activity.
+
+================================
+

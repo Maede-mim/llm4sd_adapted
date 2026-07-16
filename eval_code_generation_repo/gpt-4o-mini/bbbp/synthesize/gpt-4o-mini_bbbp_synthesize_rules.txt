@@ -1,0 +1,117 @@
+def rule_molecular_weight(mol):
+    return rdMolDescriptors.CalcExactMolWt(mol)
+
+def rule_hb_donors(mol):
+    return rdMolDescriptors.CalcNumHBD(mol)
+
+def rule_hb_acceptors(mol):
+    return rdMolDescriptors.CalcNumHBA(mol)
+
+def rule_logP(mol):
+    return Crippen.MolLogP(mol)
+
+def rule_polar_surface_area(mol):
+    return rdMolDescriptors.CalcTPSA(mol)
+
+def rule_rotatable_bonds(mol):
+    return rdMolDescriptors.CalcNumRotatableBonds(mol)
+
+def rule7_aromatic_rings(mol):
+    return rdMolDescriptors.CalcNumAromaticRings(mol)
+
+def rule8_charged_groups(mol):
+    return rdMolDescriptors.CalcNumHBA(mol) + rdMolDescriptors.CalcNumHBD(mol)  # Example heuristic for charged groups
+
+def rule9_cyclic_structures(mol):
+    return Chem.rdmolops.GetNumRings(mol)
+
+def rule10_large_substituents(mol):
+    return sum(1 for atom in mol.GetAtoms() if atom.GetDegree() > 4)  # Example heuristic for large substituents
+
+def rule11_overall_charge(mol):
+    return Chem.rdmolops.GetFormalCharge(mol)
+
+def rule12_specific_transporters(mol):
+    # Placeholder for specific transporter calculation, returning 0 as default
+    return 0  # This would require specific knowledge about transporters
+
+def rule13_degree_of_saturation(mol):
+    return rdMolDescriptors.CalcNumSaturatedRings(mol) + rdMolDescriptors.CalcNumSaturated(mol)
+
+def rule14_permeability_functional_groups(mol):
+    return sum(1 for atom in mol.GetAtoms() if atom.GetAtomicNum() in [7, 8])  # Example for N and O
+
+def rule15_molecular_flexibility(mol):
+    return Chem.rdmolops.GetNumRotatableBonds(mol)
+
+def rule16_heavy_atoms(mol):
+    return rdMolDescriptors.CalcNumHeavyAtoms(mol)
+
+def rule17_polar_functional_groups(mol):
+    polar_groups = ['OH', 'NH', 'SH', 'CO', 'NO', 'CF', 'SO', 'PO']
+    count = 0
+    for group in polar_groups:
+        count += mol.HasSubstructMatch(Chem.MolFromSmarts(group))
+    return count
+
+def rule18_molecular_symmetry(mol):
+    return rdMolDescriptors.CalcNumSymmetricAtoms(mol)
+
+def rule19_small_uncharged(mol):
+    # Define a threshold for small molecules (e.g., molecular weight < 300)
+    mol_weight = Chem.rdMolDescriptors.CalcMolWt(mol)
+    return 1 if mol_weight < 300 and Chem.rdMolDescriptors.CalcNumHBA(mol) == 0 and Chem.rdMolDescriptors.CalcNumHBD(mol) == 0 else 0
+
+def rule20_non_polar_regions(mol):
+    non_polar_groups = ['C', 'C=C', 'C#C']
+    count = 0
+    for group in non_polar_groups:
+        count += mol.HasSubstructMatch(Chem.MolFromSmarts(group))
+    return count
+
+def rule21_lipophilic_moieties(mol):
+    lipophilic_moieties = ['C(C)C', 'C(C)(C)C', 'C=CC', 'C#C']
+    count = 0
+    for moiety in lipophilic_moieties:
+        count += mol.HasSubstructMatch(Chem.MolFromSmarts(moiety))
+    return count
+
+def rule22_metabolic_stability_brain(mol):
+    # This is a placeholder for a more complex calculation
+    return rdMolDescriptors.CalcNumRotatableBonds(mol)
+
+def rule23_brain_protein_interaction(mol):
+    # This is a placeholder for a more complex calculation
+    return rdMolDescriptors.CalcNumAromaticRings(mol)
+
+def rule24_solubility_biological_fluids(mol):
+    # This is a placeholder for a more complex calculation
+    return rdMolDescriptors.CalcLogP(mol)
+
+def rule25_molecular_conformation(mol):
+    # Placeholder for actual conformation calculation
+    # This function should return a numerical representation of the conformation
+    return 1  # Replace with actual calculation logic
+
+def rule26_efflux_pump_substrates(mol):
+    # Placeholder for actual efflux pump substrate calculation
+    # This function should return a numerical representation of the presence of substrates
+    return 1  # Replace with actual calculation logic
+
+def rule27_cell_membrane_interactions(mol):
+    # Placeholder for actual interaction calculation
+    # This function should return a numerical representation of interactions
+    return 1  # Replace with actual calculation logic
+
+def rule28_small_polar_groups(mol):
+    # Placeholder for actual calculation of small polar groups
+    # This function should return a numerical representation of small polar groups
+    return rdMolDescriptors.CalcNumHBA(mol)  # Example: using number of HBA as a proxy
+
+def rule29_passive_diffusion_potential(mol):
+    # Placeholder for actual passive diffusion potential calculation
+    # This function should return a numerical representation of diffusion potential
+    return 1  # Replace with actual calculation logic
+
+def rule30_molecular_shape_size(mol):
+    return rdMolDescriptors.CalcMolFormula(mol)  # Example: using molecular formula as a proxy

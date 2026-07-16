@@ -1,0 +1,35 @@
+task name: bbbp
+Response from model:
+Rule 1: Calculate the molecular weight and ensure it is below 450 Da.  
+Rule 2: Calculate the number of hydrogen bond donors in the molecule.  
+Rule 3: Calculate the number of hydrogen bond acceptors in the molecule.  
+Rule 4: Calculate the logP value to assess lipophilicity.  
+Rule 5: Calculate the polar surface area (PSA) of the molecule.  
+Rule 6: Calculate the number of rotatable bonds present.  
+Rule 7: Calculate the presence of aromatic rings in the structure.  
+Rule 8: Calculate the presence of charged functional groups at physiological pH.  
+Rule 9: Calculate the number of cyclic structures in the molecule.  
+Rule 10: Calculate the presence of large substituents that may hinder permeability.  
+Rule 11: Calculate the overall charge of the molecule at physiological pH.  
+Rule 12: Calculate the presence of specific transporters for the molecule.  
+Rule 13: Calculate the degree of saturation in the carbon backbone.  
+Rule 14: Calculate the presence of functional groups that enhance permeability.  
+Rule 15: Calculate the molecular flexibility based on torsional angles.  
+Rule 16: Calculate the number of heavy atoms in the molecule.  
+Rule 17: Calculate the presence of polar functional groups.  
+Rule 18: Calculate the molecular symmetry to predict interactions.  
+Rule 19: Calculate the presence of small, uncharged molecules.  
+Rule 20: Calculate the number of non-polar regions in the molecule.  
+Rule 21: Calculate the presence of specific lipophilic moieties.  
+Rule 22: Calculate the potential for metabolic stability in the brain.  
+Rule 23: Calculate the interaction potential with brain proteins.  
+Rule 24: Calculate the solubility in biological fluids.  
+Rule 25: Calculate the molecular conformation under physiological conditions.  
+Rule 26: Calculate the presence of efflux pump substrates.  
+Rule 27: Calculate the molecular interactions with cell membranes.  
+Rule 28: Calculate the presence of small polar groups that enhance permeability.  
+Rule 29: Calculate the potential for passive diffusion across membranes.  
+Rule 30: Calculate the overall molecular shape and size.
+
+================================
+

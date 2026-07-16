@@ -1,0 +1,203 @@
+def rule_bromine_sulfonamide(mol):
+    bromine_count = sum(1 for atom in mol.GetAtoms() if atom.GetAtomicNum() == 35)  # Bromine
+    sulfonamide_count = sum(1 for bond in mol.GetBonds() if bond.GetBondTypeAsDouble() == 1.0 and 
+                            (bond.GetBeginAtom().GetAtomicNum() == 16 or bond.GetEndAtom().GetAtomicNum() == 16))  # Sulfonamide
+    return bromine_count + sulfonamide_count
+
+def rule_nitrogen_cyclic(mol):
+    return sum(1 for atom in mol.GetAtoms() if atom.GetAtomicNum() == 7 and atom.IsInRing())
+
+def rule_aromatic_rings(mol):
+    return rdMolDescriptors.CalcNumAromaticRings(mol)
+
+def rule_nitrogen_heterocycle(mol):
+    return sum(1 for atom in mol.GetAtoms() if atom.GetAtomicNum() == 7 and atom.IsInRing() and atom.GetHybridization() != Chem.rdchem.HybridizationType.SP3)
+
+def rule_aromatic_with_substituents(mol):
+    aromatic_rings = rdMolDescriptors.CalcNumAromaticRings(mol)
+    substituents_count = sum(1 for atom in mol.GetAtoms() if atom.GetDegree() > 1 and atom.GetIsAromatic())
+    return aromatic_rings * substituents_count
+
+def rule_amine_carbonyl(mol):
+    amine_count = sum(1 for atom in mol.GetAtoms() if atom.GetAtomicNum() == 7 and atom.GetTotalNumHs() > 0)  # Amine
+    carbonyl_count = sum(1 for bond in mol.GetBonds() if bond.GetBondTypeAsDouble() == 2.0 and 
+                         (bond.GetBeginAtom().GetAtomicNum() == 6 or bond.GetEndAtom().GetAtomicNum() == 6))  # Carbonyl
+    return amine_count * carbonyl_count
+
+def rule_aromatic_chain(mol):
+    aliphatic_count = sum(1 for atom in mol.GetAtoms() if atom.GetDegree() > 1 and not atom.GetIsAromatic())
+    aromatic_rings = rdMolDescriptors.CalcNumAromaticRings(mol)
+    return aliphatic_count * aromatic_rings
+
+def rule_nitrogen_heterocycles(mol):
+    return sum(1 for ring in Chem.GetSymmSSSR(mol) if any(atom.GetAtomicNum() == 7 for atom in ring))
+
+def rule9_halogen_substituents(mol):
+    halogens = ['F', 'Cl', 'Br', 'I']
+    return sum(1 for atom in mol.GetAtoms() if atom.GetSymbol() in halogens)
+
+def rule10_aromatic_rings(mol):
+    return len(Chem.GetAromaticRings(mol))
+
+def rule11_amides(mol):
+    amide_count = 0
+    for bond in mol.GetBonds():
+        if bond.GetBondTypeAsDouble() == 1.5:  # Check for double bond
+            begin_atom = bond.GetBeginAtom()
+            end_atom = bond.GetEndAtom()
+            if (begin_atom.GetSymbol() == 'C' and end_atom.GetSymbol() == 'N') or \
+               (begin_atom.GetSymbol() == 'N' and end_atom.GetSymbol() == 'C'):
+                if any(adj.GetSymbol() == 'O' and adj.GetDegree() == 1 for adj in begin_atom.GetNeighbors()):
+                    amide_count += 1
+    return amide_count
+
+def rule12_hb_functional_groups(mol):
+    functional_groups = ['O', 'N']
+    return sum(1 for atom in mol.GetAtoms() if atom.GetSymbol() in functional_groups and atom.GetDegree() > 0)
+
+def rule13_branches_and_nitrogen(mol):
+    nitrogen_count = sum(1 for atom in mol.GetAtoms() if atom.GetSymbol() == 'N')
+    branched_count = sum(1 for atom in mol.GetAtoms() if atom.GetDegree() > 2)  # Assuming branched if degree > 2
+    return nitrogen_count * branched_count
+
+def rule14_aromatic_and_functional_groups(mol):
+    aromatic_count = len(Chem.GetAromaticRings(mol))
+    functional_groups = ['C(=O)O', 'C(=O)N']  # Esters and amides
+    functional_count = sum(1 for bond in mol.GetBonds() if bond.GetBondTypeAsDouble() == 1.5 and
+                           (bond.GetBeginAtom().GetSymbol() in functional_groups or
+                            bond.GetEndAtom().GetSymbol() in functional_groups))
+    return aromatic_count * functional_count
+
+def rule15_complex_cyclic(mol):
+    cyclic_count = sum(1 for ring in Chem.GetSymmSSSR(mol) if len(ring) > 3)  # Count cycles with more than 3 atoms
+    stereocenter_count = sum(1 for atom in mol.GetAtoms() if atom.GetChiralTag() != Chem.ChiralType.CHI_UNSPECIFIED)
+    return cyclic_count * stereocenter_count
+
+def rule16_multiple_halogens(mol):
+    halogen_count = sum(1 for atom in mol.GetAtoms() if atom.GetSymbol() in ['Cl', 'F'])
+    return halogen_count
+
+def rule17_aromatic_nitrogen(mol):
+    aromatic_count = sum(1 for atom in mol.GetAtoms() if atom.GetIsAromatic())
+    nitrogen_count = sum(1 for atom in mol.GetAtoms() if atom.GetAtomicNum() == 7)
+    return aromatic_count * nitrogen_count
+
+def rule18_functional_groups(mol):
+    amine_count = sum(1 for atom in mol.GetAtoms() if atom.GetAtomicNum() == 7 and atom.GetDegree() > 1)
+    carbonyl_count = sum(1 for bond in mol.GetBonds() if bond.GetBondTypeAsDouble() == 2.0 and bond.GetBeginAtom().GetAtomicNum() == 6 and bond.GetEndAtom().GetAtomicNum() == 8)
+    hydroxyl_count = sum(1 for atom in mol.GetAtoms() if atom.GetAtomicNum() == 8 and atom.GetDegree() == 1)
+    return amine_count + carbonyl_count + hydroxyl_count
+
+def rule19_conjugated_system(mol):
+    double_bond_count = sum(1 for bond in mol.GetBonds() if bond.GetBondTypeAsDouble() == 2.0)
+    aromatic_count = sum(1 for atom in mol.GetAtoms() if atom.GetIsAromatic())
+    return double_bond_count * aromatic_count
+
+def rule20_branched_alkyl_chain(mol):
+    carbonyl_count = sum(1 for bond in mol.GetBonds() if bond.GetBondTypeAsDouble() == 2.0 and bond.GetBeginAtom().GetAtomicNum() == 6 and bond.GetEndAtom().GetAtomicNum() == 8)
+    branched_count = sum(1 for atom in mol.GetAtoms() if atom.GetAtomicNum() == 6 and atom.GetDegree() > 2)
+    return carbonyl_count * branched_count
+
+def rule21_branched_chain(mol):
+    branched_count = sum(1 for atom in mol.GetAtoms() if atom.GetAtomicNum() == 6 and atom.GetDegree() > 2)
+    carbon_count = sum(1 for atom in mol.GetAtoms() if atom.GetAtomicNum() == 6)
+    return branched_count if carbon_count >= 3 else 0
+
+def rule22_multiple_aromatic(mol):
+    aromatic_count = sum(1 for atom in mol.GetAtoms() if atom.GetIsAromatic())
+    heterocycle_count = sum(1 for atom in mol.GetAtoms() if atom.GetAtomicNum() != 6 and atom.GetIsAromatic())
+    return aromatic_count + heterocycle_count
+
+def rule23_amine_cyclic(mol):
+    amine_count = sum(1 for atom in mol.GetAtoms() if atom.GetAtomicNum() == 7 and atom.GetDegree() > 1)
+    cyclic_count = sum(1 for ring in Chem.GetSymmSSSR(mol) if len(ring) > 2)
+    return amine_count * cyclic_count
+
+def rule24_nitrogen_cyclic(mol):
+    nitrogen_count = sum(1 for atom in mol.GetAtoms() if atom.GetAtomicNum() == 7)
+    cyclic_count = sum(1 for ring in Chem.GetSymmSSSR(mol) if len(ring) > 2)
+    return nitrogen_count * cyclic_count
+
+def rule25_aromatic_aliphatic(mol):
+    aromatic_count = sum(1 for atom in mol.GetAtoms() if atom.GetIsAromatic())
+    aliphatic_count = sum(1 for atom in mol.GetAtoms() if atom.GetAtomicNum() == 6 and atom.GetDegree() == 2)
+    return aromatic_count * aliphatic_count
+
+def rule26_halogen_substituents(mol):
+    return sum(1 for atom in mol.GetAtoms() if atom.GetAtomicNum() in [9, 17, 35, 53])  # F, Cl, Br, I
+
+def rule27_chloro_aromatic(mol):
+    return sum(1 for atom in mol.GetAtoms() if atom.GetAtomicNum() == 17 and atom.GetHybridization() == Chem.rdchem.HybridizationType.SP2)
+
+def rule28_nitrogens_in_cycles(mol):
+    return sum(1 for atom in mol.GetAtoms() if atom.GetAtomicNum() == 7 and atom.IsInRing())
+
+def rule29_branched_alkyl_carbonyl(mol):
+    return sum(1 for bond in mol.GetBonds() if bond.GetBondTypeAsDouble() == 1.0 and 
+               (bond.GetBeginAtom().GetAtomicNum() == 6 or bond.GetEndAtom().GetAtomicNum() == 6) and 
+               any(atom.GetAtomicNum() == 8 for atom in bond.GetOtherAtom(bond.GetBeginAtom()).GetNeighbors()))
+
+def rule30_carbonyl_adjacent_to_amine(mol):
+    return sum(1 for bond in mol.GetBonds() if bond.GetBondTypeAsDouble() == 1.0 and 
+               (bond.GetBeginAtom().GetAtomicNum() == 8 and bond.GetEndAtom().GetAtomicNum() == 7 or 
+                bond.GetBeginAtom().GetAtomicNum() == 7 and bond.GetEndAtom().GetAtomicNum() == 8))
+
+def rule31_aromatic_rings(mol):
+    return len([ring for ring in mol.GetRingInfo().AtomRings() if Chem.rdchem.IsAromatic(mol.GetAtomWithIdx(ring[0]))])
+
+def rule32_branched_aliphatic_cyclic(mol):
+    return sum(1 for atom in mol.GetAtoms() if atom.GetDegree() > 2 and atom.IsInRing())
+
+def rule1_branching_functional_groups(mol):
+    return sum(1 for atom in mol.GetAtoms() if atom.GetDegree() > 2 and 
+               (any(atom.GetAtomicNum() == 7 for neighbor in atom.GetNeighbors()) or 
+                any(atom.GetAtomicNum() == 8 for neighbor in atom.GetNeighbors())))
+
+def rule55302_hb_donors(mol):
+    return rdMolDescriptors.CalcNumHBD(mol)
+
+def rule950021_hb_acceptors(mol):
+    return rdMolDescriptors.CalcNumHBA(mol)
+
+def rule_multiple_aromatic_nitrogen(mol):
+    aromatic_rings = [ring for ring in mol.GetRingInfo().AtomRings() if Chem.rdchem.Chem.MolToSmiles(mol, True).count('c') > 1]
+    nitrogen_count = sum(1 for atom in mol.GetAtoms() if atom.GetAtomicNum() == 7)
+    return len(aromatic_rings) * nitrogen_count
+
+def rule_halogen_or_electron_withdrawing(mol):
+    halogens = ['F', 'Cl', 'Br', 'I']
+    ew_groups = ['C(=O)', 'N(=O)', 'S(=O)', 'NO2']
+    halogen_count = sum(1 for atom in mol.GetAtoms() if atom.GetSymbol() in halogens)
+    ew_count = sum(1 for bond in mol.GetBonds() if bond.GetBondTypeAsDouble() == 1.5 and Chem.MolToSmiles(bond.GetBeginAtom().GetOwningMol(), True).count('C=O') > 0)
+    return halogen_count + ew_count
+
+def rule_carbonyl_adjacent_nitrogen(mol):
+    carbonyl_count = sum(1 for bond in mol.GetBonds() if bond.GetBondTypeAsDouble() == 1.5 and bond.GetBeginAtom().GetAtomicNum() == 6 and bond.GetEndAtom().GetAtomicNum() == 7)
+    return carbonyl_count
+
+def rule_nitrogen_in_cyclic(mol):
+    nitrogen_count = sum(1 for atom in mol.GetAtoms() if atom.GetAtomicNum() == 7 and atom.IsInRing())
+    return nitrogen_count
+
+def rule_multiple_aromatic_conjugated(mol):
+    aromatic_count = sum(1 for ring in mol.GetRingInfo().AtomRings() if Chem.rdchem.Chem.MolToSmiles(mol, True).count('c') > 1)
+    return aromatic_count
+
+def rule_branches_or_functional_groups(mol):
+    branched_count = sum(1 for atom in mol.GetAtoms() if atom.GetDegree() > 2)
+    amine_count = sum(1 for atom in mol.GetAtoms() if atom.GetAtomicNum() == 7 and atom.GetDegree() > 1)
+    carbonyl_count = sum(1 for bond in mol.GetBonds() if bond.GetBondTypeAsDouble() == 1.5 and bond.GetBeginAtom().GetAtomicNum() == 6)
+    return branched_count + amine_count + carbonyl_count
+
+def rule_hydroxyl_on_aromatic(mol):
+    hydroxyl_count = sum(1 for atom in mol.GetAtoms() if atom.GetAtomicNum() == 8 and any(neighbor.GetIsAromatic() for neighbor in atom.GetNeighbors()))
+    return hydroxyl_count
+
+def rule_sulfonamide_group(mol):
+    sulfonamide_count = sum(1 for bond in mol.GetBonds() if bond.GetBondTypeAsDouble() == 1.5 and bond.GetBeginAtom().GetAtomicNum() == 16 and bond.GetEndAtom().GetAtomicNum() == 7)
+    return sulfonamide_count
+
+def rule_tertiary_or_cyclic_amine(mol):
+    tertiary_amine_count = sum(1 for atom in mol.GetAtoms() if atom.GetAtomicNum() == 7 and atom.GetDegree() == 3)
+    cyclic_amine_count = sum(1 for atom in mol.GetAtoms() if atom.GetAtomicNum() == 7 and atom.IsInRing())
+    return tertiary_amine_count + cyclic_amine_count
