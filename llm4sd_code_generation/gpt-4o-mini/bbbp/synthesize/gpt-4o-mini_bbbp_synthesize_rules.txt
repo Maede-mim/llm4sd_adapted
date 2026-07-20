@@ -1,0 +1,191 @@
+def rule_molecular_weight(mol):
+    try:
+        return rdMolDescriptors.CalcExactMolWt(mol)
+    except Exception:
+        return 0
+
+def rule_xlogp(mol):
+    try:
+        return rdMolDescriptors.CalcCrippenDescriptors(mol)[0]  # XLogP is the first element
+    except Exception:
+        return 0
+
+def rule_tpsa(mol):
+    try:
+        return rdMolDescriptors.CalcTPSA(mol)
+    except Exception:
+        return 0
+
+def rule_hb_donors(mol):
+    try:
+        return rdMolDescriptors.CalcNumHBD(mol)
+    except Exception:
+        return 0
+
+def rule_hb_acceptors(mol):
+    try:
+        return rdMolDescriptors.CalcNumHBA(mol)
+    except Exception:
+        return 0
+
+def rule_lipophilicity(mol):
+    try:
+        return rdMolDescriptors.CalcCrippenDescriptors(mol)[0]  # LogP is the first element
+    except Exception:
+        return 0
+
+def rule7_rotatable_bonds(mol):
+    try:
+        return rdMolDescriptors.CalcNumRotatableBonds(mol)
+    except Exception:
+        return 0
+
+def rule8_aromatic_rings(mol):
+    try:
+        return len([ring for ring in Chem.GetSymmSSSR(mol) if Chem.rdchem.MolOps.IsAromatic(ring)])
+    except Exception:
+        return 0
+
+def rule9_symmetry(mol):
+    try:
+        return Chem.rdMolDescriptors.CalcNumSymmAtoms(mol)
+    except Exception:
+        return 0
+
+def rule10_charged_groups(mol):
+    try:
+        return sum(1 for atom in mol.GetAtoms() if atom.GetFormalCharge() != 0)
+    except Exception:
+        return 0
+
+def rule11_polar_groups(mol):
+    polar_smarts = ['[O]', '[N]', '[S]', '[P]', 'C(=O)', 'C(=N)', 'C#N', 'C-O', 'C-N']
+    try:
+        return sum(1 for smarts in polar_smarts if mol.HasSubstructMatch(Chem.MolFromSmarts(smarts)))
+    except Exception:
+        return 0
+
+def rule12_rigidity(mol):
+    try:
+        return rdMolDescriptors.CalcNumRings(mol)  # Assuming more rings imply more rigidity
+    except Exception:
+        return 0
+
+def rule13_nitrogen_atoms(mol):
+    try:
+        return sum(1 for atom in mol.GetAtoms() if atom.GetAtomicNum() == 7)
+    except Exception:
+        return 0
+
+def rule14_small_cyclic_structures(mol):
+    try:
+        return sum(1 for ring in Chem.GetSymmSSSR(mol) if len(ring) <= 6)  # Small cycles are typically <= 6 atoms
+    except Exception:
+        return 0
+
+def rule15_halogens(mol):
+    halogen_smarts = ['[F]', '[Cl]', '[Br]', '[I]']
+    try:
+        return sum(1 for smarts in halogen_smarts if mol.HasSubstructMatch(Chem.MolFromSmarts(smarts)))
+    except Exception:
+        return 0
+
+def rule16_oxygen_atoms(mol):
+    try:
+        return mol.GetNumAtoms() - mol.GetNumAtoms() + sum(1 for atom in mol.GetAtoms() if atom.GetAtomicNum() == 8)
+    except Exception:
+        return 0
+
+def rule17_sulfur_presence(mol):
+    try:
+        return sum(1 for atom in mol.GetAtoms() if atom.GetAtomicNum() == 16)
+    except Exception:
+        return 0
+
+def rule18_pKa(mol):
+    try:
+        # Placeholder for pKa calculation; RDKit does not provide a direct method for pKa.
+        # Returning 0 as a placeholder since we cannot calculate pKa directly.
+        return 0
+    except Exception:
+        return 0
+
+def rule19_amine_presence(mol):
+    try:
+        amine_smarts = "[NX3;H2,H1]"
+        return len(mol.GetSubstructMatches(Chem.MolFromSmarts(amine_smarts)))
+    except Exception:
+        return 0
+
+def rule20_ester_presence(mol):
+    try:
+        ester_smarts = "C(=O)OC"
+        return len(mol.GetSubstructMatches(Chem.MolFromSmarts(ester_smarts)))
+    except Exception:
+        return 0
+
+def rule21_alcohol_presence(mol):
+    try:
+        alcohol_smarts = "[OX2H]"
+        return len(mol.GetSubstructMatches(Chem.MolFromSmarts(alcohol_smarts)))
+    except Exception:
+        return 0
+
+def rule22_molecular_volume(mol):
+    try:
+        return rdMolDescriptors.CalcExactMolWt(mol)  # Using molecular weight as a proxy for volume
+    except Exception:
+        return 0
+
+def rule23_carbonyl_presence(mol):
+    try:
+        carbonyl_smarts = "C(=O)"
+        return len(mol.GetSubstructMatches(Chem.MolFromSmarts(carbonyl_smarts)))
+    except Exception:
+        return 0
+
+def rule24_stereocenters(mol):
+    try:
+        return Chem.rdMolDescriptors.CalcNumStereocenters(mol)
+    except Exception:
+        return 0
+
+def rule25_aliphatic_chains(mol):
+    try:
+        aliphatic_smarts = "[C;H2,H3]"
+        return len(mol.GetSubstructMatches(Chem.MolFromSmarts(aliphatic_smarts)))
+    except Exception:
+        return 0
+
+def rule26_hydroxyl_groups(mol):
+    try:
+        hydroxyl_smarts = "[OH]"
+        return len(mol.GetSubstructMatches(Chem.MolFromSmarts(hydroxyl_smarts)))
+    except Exception:
+        return 0
+
+def rule27_unsaturation(mol):
+    try:
+        return rdMolDescriptors.CalcNumUnsaturations(mol)
+    except Exception:
+        return 0
+
+def rule28_amides(mol):
+    try:
+        amide_smarts = "C(=O)N"
+        return len(mol.GetSubstructMatches(Chem.MolFromSmarts(amide_smarts)))
+    except Exception:
+        return 0
+
+def rule29_dipole_moment(mol):
+    try:
+        return rdMolDescriptors.CalcMolLogP(mol)  # Using LogP as a proxy for dipole moment
+    except Exception:
+        return 0
+
+def rule30_bulky_substituents(mol):
+    try:
+        bulky_smarts = "[C;!H0;!H1;!H2;!H3]"  # Example pattern for bulky groups
+        return len(mol.GetSubstructMatches(Chem.MolFromSmarts(bulky_smarts)))
+    except Exception:
+        return 0

@@ -1,0 +1,509 @@
+def rule_molecular_weight(mol):
+    try:
+        return rdMolDescriptors.CalcExactMolWt(mol)
+    except Exception:
+        return 0
+
+def rule_xlogp(mol):
+    try:
+        return rdMolDescriptors.CalcCrippenDescriptors(mol)[0]  # XLogP is the first element
+    except Exception:
+        return 0
+
+def rule_tpsa(mol):
+    try:
+        return rdMolDescriptors.CalcTPSA(mol)
+    except Exception:
+        return 0
+
+def rule_hb_donors(mol):
+    try:
+        return rdMolDescriptors.CalcNumHBD(mol)
+    except Exception:
+        return 0
+
+def rule_hb_acceptors(mol):
+    try:
+        return rdMolDescriptors.CalcNumHBA(mol)
+    except Exception:
+        return 0
+
+def rule_rotatable_bonds(mol):
+    try:
+        return rdMolDescriptors.CalcNumRotatableBonds(mol)
+    except Exception:
+        return 0
+
+def rule_aromatic_rings(mol):
+    try:
+        return len(mol.GetAromaticAtoms())  # Count of aromatic atoms can be used as a proxy for rings
+    except Exception:
+        return 0
+
+def rule_flexibility(mol):
+    try:
+        return rdMolDescriptors.CalcNumRotatableBonds(mol)
+    except Exception:
+        return 0
+
+def rule_pKa(mol):
+    try:
+        # Placeholder for pKa calculation, returning a dummy value
+        return 7.0  # Neutral pKa value for demonstration
+    except Exception:
+        return 0
+
+def rule_logD(mol):
+    try:
+        # Placeholder for logD calculation, returning a dummy value
+        return 1.5  # Example logD value for demonstration
+    except Exception:
+        return 0
+
+def rule_lipophilic_groups(mol):
+    try:
+        lipophilic_smarts = "[C;!R]([C;!R])"  # Example SMARTS for alkyl groups
+        return len(mol.GetSubstructMatches(Chem.MolFromSmarts(lipophilic_smarts)))
+    except Exception:
+        return 0
+
+def rule_symmetry(mol):
+    try:
+        return rdMolDescriptors.CalcSymm(mol)  # Placeholder for symmetry calculation
+    except Exception:
+        return 0
+
+def rule_polar_groups(mol):
+    try:
+        polar_smarts = "[O;!R]"  # Example SMARTS for polar groups
+        return len(mol.GetSubstructMatches(Chem.MolFromSmarts(polar_smarts)))
+    except Exception:
+        return 0
+
+def rule_charged_groups(mol):
+    try:
+        return rdMolDescriptors.CalcNumChargedAtoms(mol)
+    except Exception:
+        return 0
+
+def rule_small_cyclic_structures(mol):
+    try:
+        small_cyclic_smarts = "C1CCCCC1"  # Example SMARTS for small cyclic structures (cyclohexane)
+        return len(mol.GetSubstructMatches(Chem.MolFromSmarts(small_cyclic_smarts)))
+    except Exception:
+        return 0
+
+def rule_overall_charge(mol):
+    try:
+        return rdMolDescriptors.CalcFormalCharge(mol)
+    except Exception:
+        return 0
+
+def rule55302_transporters(mol):
+    try:
+        # Assuming the presence of transporters can be inferred from specific functional groups
+        # This is a placeholder for actual logic based on the provided SMARTS patterns
+        return 1 if mol.HasSubstructMatch(Chem.MolFromSmarts('C(=O)N')) else 0  # Example SMARTS for amides
+    except Exception:
+        return 0
+
+def rule950021_functional_groups(mol):
+    try:
+        amine_smarts = Chem.MolFromSmarts('N')
+        ester_smarts = Chem.MolFromSmarts('C(=O)O')
+        return int(mol.HasSubstructMatch(amine_smarts) or mol.HasSubstructMatch(ester_smarts))
+    except Exception:
+        return 0
+
+def rule950022_molecular_volume(mol):
+    try:
+        return rdMolDescriptors.CalcExactMolWt(mol)  # Using molecular weight as a proxy for volume
+    except Exception:
+        return 0
+
+def rule950023_fused_rings(mol):
+    try:
+        return rdMolDescriptors.CalcNumRings(mol) - rdMolDescriptors.CalcNumAromaticRings(mol)  # Placeholder logic
+    except Exception:
+        return 0
+
+def rule950024_halogens(mol):
+    try:
+        halogen_smarts = Chem.MolFromSmarts('[F,Cl,Br,I]')
+        return int(mol.HasSubstructMatch(halogen_smarts))
+    except Exception:
+        return 0
+
+def rule950025_unsaturation(mol):
+    try:
+        return rdMolDescriptors.CalcNumUnsaturations(mol)
+    except Exception:
+        return 0
+
+def rule950026_electron_withdrawing(mol):
+    try:
+        ewg_smarts = Chem.MolFromSmarts('C(=O)N')  # Example for carbonyls
+        return int(mol.HasSubstructMatch(ewg_smarts))
+    except Exception:
+        return 0
+
+def rule950027_electron_donating(mol):
+    try:
+        edg_smarts = Chem.MolFromSmarts('N')  # Example for amines
+        return int(mol.HasSubstructMatch(edg_smarts))
+    except Exception:
+        return 0
+
+def rule950028_dipole_moment(mol):
+    try:
+        return rdMolDescriptors.CalcMolLogP(mol)  # Using LogP as a proxy for dipole moment
+    except Exception:
+        return 0
+
+def rule950029_bulky_substituents(mol):
+    try:
+        bulky_smarts = Chem.MolFromSmarts('C(C)(C)')  # Example for tert-butyl
+        return int(mol.HasSubstructMatch(bulky_smarts))
+    except Exception:
+        return 0
+
+def rule1_aromatic_rings(mol):
+    try:
+        return Chem.Lipinski.NumAromaticRings(mol)
+    except Exception:
+        return 0
+
+def rule27_heteroatoms(mol):
+    try:
+        return rdMolDescriptors.CalcNumHeteroatoms(mol)
+    except Exception:
+        return 0
+
+def rule28_chains_vs_rings(mol):
+    try:
+        return Chem.Lipinski.NumRings(mol)  # This will return the number of rings
+    except Exception:
+        return 0
+
+def rule29_lipid_solubility(mol):
+    try:
+        return rdMolDescriptors.CalcLipinski(mol)[0]  # Assuming this returns a measure of lipid solubility
+    except Exception:
+        return 0
+
+def rule30_molecular_rigidity(mol):
+    try:
+        return rdMolDescriptors.CalcNumRotatableBonds(mol)  # Fewer rotatable bonds indicate higher rigidity
+    except Exception:
+        return 0
+
+def rule1_aromatic_rings(mol):
+    try:
+        return mol.GetNumAromaticRings()
+    except Exception:
+        return 0
+
+def rule2_basic_nitrogens(mol):
+    try:
+        # SMARTS pattern for basic nitrogen atoms
+        basic_nitrogen_smarts = "[N+;!H]"
+        return len(mol.GetSubstructMatches(Chem.MolFromSmarts(basic_nitrogen_smarts)))
+    except Exception:
+        return 0
+
+def rule3_molecular_weight_and_polarity(mol):
+    try:
+        molecular_weight = rdMolDescriptors.CalcExactMolWt(mol)
+        # Assuming moderate polarity is defined as a logP between -1 and 5
+        logP = rdMolDescriptors.CalcCrippenDescriptors(mol)[0]  # logP is the first element
+        if molecular_weight < 500 and -1 <= logP <= 5:
+            return 1  # Rule satisfied
+        return 0  # Rule not satisfied
+    except Exception:
+        return 0
+
+def rule_basic_nitrogen(mol):
+    try:
+        # Check for basic nitrogen atoms using a SMARTS pattern
+        basic_nitrogen_smarts = "[N;H1,H2,H3]"  # Matches -NH, -N(CH3)2, etc.
+        return mol.HasSubstructMatch(Chem.MolFromSmarts(basic_nitrogen_smarts))
+    except Exception:
+        return 0
+
+def rule_molecular_weight_lipophilicity(mol):
+    try:
+        molecular_weight = rdMolDescriptors.CalcExactMolWt(mol)
+        # Check if molecular weight is less than 500 Da
+        if molecular_weight < 500:
+            # Check for balanced lipophilic and hydrophilic groups
+            # This is a placeholder for a more complex check
+            # Here we can assume a simple count of polar and non-polar atoms
+            lipophilic_smarts = "[C;!R]"  # Non-aromatic carbons
+            hydrophilic_smarts = "[O,N]"   # Oxygen and Nitrogen
+            lipophilic_count = len(mol.GetSubstructMatches(Chem.MolFromSmarts(lipophilic_smarts)))
+            hydrophilic_count = len(mol.GetSubstructMatches(Chem.MolFromSmarts(hydrophilic_smarts)))
+            # A simple ratio check (this can be adjusted based on specific criteria)
+            if hydrophilic_count > 0 and lipophilic_count / hydrophilic_count < 2:
+                return 1  # Indicates likely BBBP
+        return 0
+    except Exception:
+        return 0
+
+def rule_amine_groups(mol):
+    try:
+        # Check for amine groups using a SMARTS pattern
+        amine_smarts = "[N;H2,H1;!R]"  # Matches -NH2, -NHR, -NR2
+        return mol.HasSubstructMatch(Chem.MolFromSmarts(amine_smarts))
+    except Exception:
+        return 0
+
+def rule_lipophilic_functional_groups(mol):
+    try:
+        # Check for common lipophilic functional groups using SMARTS patterns
+        lipophilic_functional_groups_smarts = [
+            "C(=O)C",  # Ketone
+            "C(=O)O",  # Carboxylic acid
+            "C#C",      # Alkyne
+            "C=C",      # Alkene
+            "C(C)C",    # Isopropyl
+            "C(C)(C)C"  # Tert-butyl
+        ]
+        for smarts in lipophilic_functional_groups_smarts:
+            if mol.HasSubstructMatch(Chem.MolFromSmarts(smarts)):
+                return 1  # Indicates presence of lipophilic functional groups
+        return 0
+    except Exception:
+        return 0
+
+def rule_aromatic_rings(mol):
+    try:
+        return mol.GetNumAromaticRings()
+    except Exception:
+        return 0
+
+def rule_basic_nitrogen(mol):
+    try:
+        return sum(1 for atom in mol.GetAtoms() if atom.GetAtomicNum() == 7 and atom.GetFormalCharge() == 0)
+    except Exception:
+        return 0
+
+def rule_basic_nitrogens(mol):
+    try:
+        # SMARTS pattern for basic nitrogen atoms
+        basic_nitrogen_smarts = "[N;H1,H2]"
+        return mol.HasSubstructMatch(Chem.MolFromSmarts(basic_nitrogen_smarts))
+    except Exception:
+        return 0
+
+def rule_molecular_weight_lipophilicity(mol):
+    try:
+        mol_weight = rdMolDescriptors.CalcExactMolWt(mol)
+        logP = rdMolDescriptors.CalcCrippenDescriptors(mol)[0]  # logP is the first element
+        if mol_weight < 500 and 1 <= logP <= 3:
+            return 1
+        return 0
+    except Exception:
+        return 0
+
+def rule_aliphatic_chain_length_branching(mol):
+    try:
+        # SMARTS pattern for branched aliphatic chains with at least 4 carbon atoms
+        branched_chain_smarts = "C(C)(C)C"
+        return mol.HasSubstructMatch(Chem.MolFromSmarts(branched_chain_smarts))
+    except Exception:
+        return 0
+
+def rule_structural_complexity(mol):
+    try:
+        # Check for multiple aromatic rings or complex cyclic structures
+        aromatic_rings = Chem.GetAromaticAtoms(mol)
+        num_aromatic_rings = len(Chem.GetMolFrags(mol, asMols=True, sanitizeFrags=False))
+        if num_aromatic_rings > 1:
+            return 1
+        return 0
+    except Exception:
+        return 0
+
+def rule_aromatic_rings(mol):
+    try:
+        return mol.GetNumAromaticRings()
+    except Exception:
+        return 0
+
+def rule_basic_nitrogens(mol):
+    try:
+        # SMARTS pattern for basic nitrogen atoms: [N;!$(N=O)]
+        basic_nitrogen_smarts = "[N;!$(N=O)]"
+        basic_nitrogen_pattern = Chem.MolFromSmarts(basic_nitrogen_smarts)
+        return len(mol.GetSubstructMatches(basic_nitrogen_pattern))
+    except Exception:
+        return 0
+
+def rule_molecular_weight(mol):
+    try:
+        return rdMolDescriptors.CalcExactMolWt(mol)
+    except Exception:
+        return 0
+
+def rule_logp(mol):
+    try:
+        return rdMolDescriptors.CalcCrippenDescriptors(mol)[0]  # LogP is the first element
+    except Exception:
+        return 0
+
+def rule1_aromatic_rings(mol):
+    try:
+        return mol.GetNumAromaticRings()
+    except Exception:
+        return 0
+
+def rule2_basic_nitrogen(mol):
+    try:
+        return mol.GetNumAtoms() - mol.GetNumHeavyAtoms()  # This is a workaround to count basic nitrogen atoms
+    except Exception:
+        return 0
+
+def rule3_molecular_weight(mol):
+    try:
+        mw = rdMolDescriptors.CalcExactMolWt(mol)
+        return 1 if mw < 500 else 0
+    except Exception:
+        return 0
+
+def rule4_logP(mol):
+    try:
+        logP = rdMolDescriptors.CalcCrippenDescriptors(mol)[0]  # Get the logP value
+        return 1 if 1 <= logP <= 5 else 0
+    except Exception:
+        return 0
+
+def rule5_alkyl_substituents(mol):
+    try:
+        alkyl_smarts = "[CX4;H3,H2,H1;!R]"  # Example SMARTS for alkyl groups
+        return len(mol.GetSubstructMatches(Chem.MolFromSmarts(alkyl_smarts)))
+    except Exception:
+        return 0
+
+def rule3_significant_hydrophobic_character(mol):
+    try:
+        # Count the number of aliphatic carbons
+        aliphatic_carbons = sum(1 for atom in mol.GetAtoms() if atom.GetAtomicNum() == 6 and atom.GetHybridization() in {Chem.rdchem.HybridizationType.SP3, Chem.rdchem.HybridizationType.SP2})
+        # Count the number of aromatic carbons
+        aromatic_carbons = sum(1 for atom in mol.GetAtoms() if atom.GetAtomicNum() == 6 and atom.GetHybridization() == Chem.rdchem.HybridizationType.SP2)
+        # Significant hydrophobic character if aliphatic carbons are more than a threshold
+        return int(aliphatic_carbons > 5)  # Example threshold
+    except Exception:
+        return 0
+
+def rule4_presence_of_sulfur_or_halogen(mol):
+    try:
+        for atom in mol.GetAtoms():
+            if atom.GetAtomicNum() == 16 or atom.GetAtomicNum() in {9, 17, 35, 53}:  # S, F, Cl, Br, I
+                return 1
+        return 0
+    except Exception:
+        return 0
+
+def rule5_carbonyl_groups(mol):
+    try:
+        carbonyl_count = len(mol.GetSubstructMatches(Chem.MolFromSmarts("C=O")))
+        return carbonyl_count
+    except Exception:
+        return 0
+
+def rule6_molecular_weight_and_logp(mol):
+    try:
+        mol_weight = rdMolDescriptors.CalcExactMolWt(mol)
+        logp = rdMolDescriptors.CalcCrippenDescriptors(mol)[0]  # LogP is the first value
+        if mol_weight < 500 and logp > 1:
+            return 1
+        return 0
+    except Exception:
+        return 0
+
+def rule1_aromatic_rings(mol):
+    try:
+        return Chem.Lipinski.NumAromaticRings(mol)
+    except Exception:
+        return 0
+
+def rule2_amine_groups(mol):
+    try:
+        amine_smarts = '[N;H2,H1;!R]'  # Matches -NH2, -NHR, or -NR2
+        return len(mol.GetSubstructMatches(Chem.MolFromSmarts(amine_smarts)))
+    except Exception:
+        return 0
+
+def rule3_molecular_weight_lipophilicity(mol):
+    try:
+        mol_weight = Descriptors.MolWt(mol)
+        logP = Descriptors.MolLogP(mol)
+        if mol_weight < 500 and logP > 2:
+            return 1  # Rule satisfied
+        else:
+            return 0  # Rule not satisfied
+    except Exception:
+        return 0
+
+def rule_balanced_polarity(mol):
+    try:
+        # Count polar and non-polar groups
+        polar_count = 0
+        non_polar_count = 0
+        
+        # Define polar functional groups using SMARTS
+        polar_smarts = ['[OH]', '[NH]', '[COOH]', '[C=O]']
+        
+        for smarts in polar_smarts:
+            pattern = Chem.MolFromSmarts(smarts)
+            if pattern is not None:
+                polar_count += len(mol.GetSubstructMatches(pattern))
+        
+        # Count non-polar groups (e.g., aliphatic carbons)
+        non_polar_smarts = ['C']
+        for smarts in non_polar_smarts:
+            pattern = Chem.MolFromSmarts(smarts)
+            if pattern is not None:
+                non_polar_count += len(mol.GetSubstructMatches(pattern))
+        
+        # Calculate the ratio of polar to non-polar groups
+        if non_polar_count > 0:
+            return polar_count / non_polar_count
+        else:
+            return 0
+    except Exception:
+        return 0
+
+def rule_presence_nitrogen_sulfur(mol):
+    try:
+        # Define SMARTS patterns for nitrogen and sulfur
+        nitrogen_smarts = ['[N]', '[n]']
+        sulfur_smarts = ['[S]', '[s]']
+        
+        nitrogen_count = 0
+        sulfur_count = 0
+        
+        for smarts in nitrogen_smarts + sulfur_smarts:
+            pattern = Chem.MolFromSmarts(smarts)
+            if pattern is not None:
+                nitrogen_count += len(mol.GetSubstructMatches(pattern))
+        
+        return nitrogen_count + sulfur_count
+    except Exception:
+        return 0
+
+def rule_presence_polar_functional_groups(mol):
+    try:
+        # Define polar functional groups using SMARTS
+        polar_smarts = ['[OH]', '[NH]', '[COOH]', '[C=O]']
+        
+        polar_count = 0
+        
+        for smarts in polar_smarts:
+            pattern = Chem.MolFromSmarts(smarts)
+            if pattern is not None:
+                polar_count += len(mol.GetSubstructMatches(pattern))
+        
+        return polar_count
+    except Exception:
+        return 0

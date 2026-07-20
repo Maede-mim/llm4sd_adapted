@@ -1,0 +1,35 @@
+task name: hiv
+Response from model: 
+1. Calculate the molecular weight; aim for 300-600 Da for optimal cell permeability.  
+2. Calculate the number of hydrogen bond donors; limit to 3 for better bioavailability.  
+3. Calculate the number of hydrogen bond acceptors; keep it under 7 for enhanced absorption.  
+4. Calculate the LogP value; target between 1 and 5 for balanced lipophilicity.  
+5. Calculate the topological polar surface area; aim for less than 140 Å² for cell penetration.  
+6. Calculate the number of rotatable bonds; limit to 10 to maintain conformational flexibility.  
+7. Calculate the presence of aromatic rings; favor compounds with 1-3 for increased binding affinity.  
+8. Calculate the presence of functional groups; prioritize amines and hydroxyls for better interaction.  
+9. Calculate the pKa values; target compounds with pKa between 4 and 10 for optimal ionization.  
+10. Calculate the molecular symmetry; favor symmetrical structures for improved binding efficiency.  
+11. Calculate the presence of halogens; consider their effects on lipophilicity and bioactivity.  
+12. Calculate the electronic properties; prioritize electron-donating groups for enhanced activity.  
+13. Calculate the steric hindrance; minimize bulky groups near active sites for better access.  
+14. Calculate the presence of charged groups; assess their impact on solubility and permeability.  
+15. Calculate the solubility in water; aim for at least 1 mg/mL for effective dosing.  
+16. Calculate the stability in biological conditions; favor compounds resistant to metabolic degradation.  
+17. Calculate the interaction with viral enzymes; prioritize structures that mimic natural substrates.  
+18. Calculate the binding affinity to target proteins; use docking studies for predictions.  
+19. Calculate the molecular dynamics; assess conformational changes during binding events.  
+20. Calculate the potential for resistance; avoid structures similar to known resistant compounds.  
+21. Calculate the pharmacokinetic profiles; prioritize compounds with favorable absorption and distribution.  
+22. Calculate the toxicity levels; ensure low cytotoxicity in human cell lines.  
+23. Calculate the interaction with host cell receptors; avoid compounds that disrupt normal cell function.  
+24. Calculate the metabolic pathways; consider compounds that are minimally metabolized.  
+25. Calculate the presence of chiral centers; assess the impact of stereochemistry on activity.  
+26. Calculate the potential for aggregation; avoid structures that promote self-aggregation in solution.  
+27. Calculate the effect of temperature on stability; ensure compounds remain stable at physiological temperatures.  
+28. Calculate the interaction with other drugs; assess potential for synergistic or antagonistic effects.  
+29. Calculate the molecular flexibility; favor compounds that can adopt multiple conformations.  
+30. Calculate the historical data on similar compounds; use structure-activity relationships for predictions.
+
+================================
+

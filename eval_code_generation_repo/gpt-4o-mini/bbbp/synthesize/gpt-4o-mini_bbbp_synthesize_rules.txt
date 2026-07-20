@@ -1,16 +1,16 @@
 def rule_molecular_weight(mol):
     return rdMolDescriptors.CalcExactMolWt(mol)
 
+def rule_logP(mol):
+    return rdMolDescriptors.CalcCrippenDescriptors(mol)[0]  # Returns logP
+
 def rule_hb_donors(mol):
     return rdMolDescriptors.CalcNumHBD(mol)
 
 def rule_hb_acceptors(mol):
     return rdMolDescriptors.CalcNumHBA(mol)
 
-def rule_logP(mol):
-    return Crippen.MolLogP(mol)
-
-def rule_polar_surface_area(mol):
+def rule_tpsa(mol):
     return rdMolDescriptors.CalcTPSA(mol)
 
 def rule_rotatable_bonds(mol):
@@ -20,98 +20,87 @@ def rule7_aromatic_rings(mol):
     return rdMolDescriptors.CalcNumAromaticRings(mol)
 
 def rule8_charged_groups(mol):
-    return rdMolDescriptors.CalcNumHBA(mol) + rdMolDescriptors.CalcNumHBD(mol)  # Example heuristic for charged groups
-
-def rule9_cyclic_structures(mol):
-    return Chem.rdmolops.GetNumRings(mol)
-
-def rule10_large_substituents(mol):
-    return sum(1 for atom in mol.GetAtoms() if atom.GetDegree() > 4)  # Example heuristic for large substituents
-
-def rule11_overall_charge(mol):
     return Chem.rdmolops.GetFormalCharge(mol)
 
-def rule12_specific_transporters(mol):
-    # Placeholder for specific transporter calculation, returning 0 as default
-    return 0  # This would require specific knowledge about transporters
+def rule9_molecular_symmetry(mol):
+    return rdMolDescriptors.CalcNumSymmAtoms(mol)
 
-def rule13_degree_of_saturation(mol):
-    return rdMolDescriptors.CalcNumSaturatedRings(mol) + rdMolDescriptors.CalcNumSaturated(mol)
+def rule10_functional_groups(mol):
+    amine_count = len(mol.GetSubstructMatches(Chem.MolFromSmarts('N')))
+    ester_count = len(mol.GetSubstructMatches(Chem.MolFromSmarts('C(=O)O')))
+    return amine_count + ester_count
 
-def rule14_permeability_functional_groups(mol):
-    return sum(1 for atom in mol.GetAtoms() if atom.GetAtomicNum() in [7, 8])  # Example for N and O
+def rule11_molecular_volume(mol):
+    return rdMolDescriptors.CalcExactMolWt(mol)  # Using molecular weight as a proxy for volume
 
-def rule15_molecular_flexibility(mol):
-    return Chem.rdmolops.GetNumRotatableBonds(mol)
+def rule12_lipophilic_groups(mol):
+    return rdMolDescriptors.CalcCrippenDescriptors(mol)[0]  # LogP as a measure of lipophilicity
 
-def rule16_heavy_atoms(mol):
-    return rdMolDescriptors.CalcNumHeavyAtoms(mol)
+def rule13_cyclic_structures(mol):
+    return Chem.rdmolops.GetNumRings(mol)
 
-def rule17_polar_functional_groups(mol):
-    polar_groups = ['OH', 'NH', 'SH', 'CO', 'NO', 'CF', 'SO', 'PO']
-    count = 0
-    for group in polar_groups:
-        count += mol.HasSubstructMatch(Chem.MolFromSmarts(group))
-    return count
+def rule14_halogens(mol):
+    halogen_count = len(mol.GetSubstructMatches(Chem.MolFromSmarts('[F,Cl,Br,I]')))
+    return halogen_count
 
-def rule18_molecular_symmetry(mol):
-    return rdMolDescriptors.CalcNumSymmetricAtoms(mol)
+def rule15_polar_functional_groups(mol):
+    polar_count = len(mol.GetSubstructMatches(Chem.MolFromSmarts('[O,N,S]')))
+    return polar_count
 
-def rule19_small_uncharged(mol):
-    # Define a threshold for small molecules (e.g., molecular weight < 300)
-    mol_weight = Chem.rdMolDescriptors.CalcMolWt(mol)
-    return 1 if mol_weight < 300 and Chem.rdMolDescriptors.CalcNumHBA(mol) == 0 and Chem.rdMolDescriptors.CalcNumHBD(mol) == 0 else 0
+def rule16_degree_of_saturation(mol):
+    return Descriptors.NumSaturatedRings(mol) + Descriptors.NumAliphaticRings(mol) - Descriptors.NumDoubleBonds(mol) - Descriptors.NumTripleBonds(mol)
 
-def rule20_non_polar_regions(mol):
-    non_polar_groups = ['C', 'C=C', 'C#C']
-    count = 0
-    for group in non_polar_groups:
-        count += mol.HasSubstructMatch(Chem.MolFromSmarts(group))
-    return count
+def rule17_specific_scaffolds(mol):
+    # This is a placeholder; specific scaffolds would need to be defined.
+    # For example, we could check for a specific substructure.
+    scaffold = Chem.MolFromSmiles('C1=CC=CC=C1')  # Example: Benzene
+    return int(mol.HasSubstructMatch(scaffold))
 
-def rule21_lipophilic_moieties(mol):
-    lipophilic_moieties = ['C(C)C', 'C(C)(C)C', 'C=CC', 'C#C']
-    count = 0
-    for moiety in lipophilic_moieties:
-        count += mol.HasSubstructMatch(Chem.MolFromSmarts(moiety))
-    return count
+def rule18_molecular_flexibility(mol):
+    return Descriptors.NumRotatableBonds(mol)
 
-def rule22_metabolic_stability_brain(mol):
-    # This is a placeholder for a more complex calculation
+def rule19_specific_stereochemistry(mol):
+    return Chem.rdMolDescriptors.CalcNumStereocenters(mol)
+
+def rule20_nitrogen_atoms(mol):
+    return Descriptors.NumNitrogens(mol)
+
+def rule21_double_bonds(mol):
+    return Descriptors.NumDoubleBonds(mol)
+
+def rule22_hydroxyl_groups(mol):
+    hydroxyl_group = Chem.MolFromSmiles('O')  # Hydroxyl group
+    return len(mol.GetSubstructMatches(hydroxyl_group))
+
+def rule23_dipole_moment(mol):
+    return Descriptors.MolMR(mol)  # Using MolMR as a proxy for dipole moment
+
+def rule24_electron_withdrawing_groups(mol):
+    # Example: Check for nitro group
+    ew_group = Chem.MolFromSmiles('N(=O)(=O)')  # Nitro group
+    return int(mol.HasSubstructMatch(ew_group))
+
+def rule25_electron_donating_groups(mol):
+    # Example: Count specific electron-donating groups (e.g., -OH, -NH2, -OCH3)
+    return sum(1 for atom in mol.GetAtoms() if atom.GetSymbol() in ['O', 'N'] and atom.GetDegree() > 0)
+
+def rule26_overall_charge(mol):
+    return Chem.GetFormalCharge(mol)
+
+def rule27_specific_motifs(mol):
+    # Example: Check for piperidine (C5H11N) motif
+    piperidine = Chem.MolFromSmiles('N1CCCCC1')
+    return 1 if mol.HasSubstructMatch(piperidine) else 0
+
+def rule28_fused_rings(mol):
+    return rdMolDescriptors.CalcNumRings(mol) - rdMolDescriptors.CalcNumAromaticRings(mol)
+
+def rule29_carbonyl_groups(mol):
+    # Count carbonyl groups (C=O)
+    return sum(1 for bond in mol.GetBonds() if bond.GetBondTypeAsDouble() == 1.5 and 
+               (bond.GetBeginAtom().GetSymbol() == 'C' and bond.GetEndAtom().GetSymbol() == 'O' or
+                bond.GetBeginAtom().GetSymbol() == 'O' and bond.GetEndAtom().GetSymbol() == 'C'))
+
+def rule30_molecular_rigidity(mol):
+    # A simple measure of rigidity could be the number of rotatable bonds
     return rdMolDescriptors.CalcNumRotatableBonds(mol)
-
-def rule23_brain_protein_interaction(mol):
-    # This is a placeholder for a more complex calculation
-    return rdMolDescriptors.CalcNumAromaticRings(mol)
-
-def rule24_solubility_biological_fluids(mol):
-    # This is a placeholder for a more complex calculation
-    return rdMolDescriptors.CalcLogP(mol)
-
-def rule25_molecular_conformation(mol):
-    # Placeholder for actual conformation calculation
-    # This function should return a numerical representation of the conformation
-    return 1  # Replace with actual calculation logic
-
-def rule26_efflux_pump_substrates(mol):
-    # Placeholder for actual efflux pump substrate calculation
-    # This function should return a numerical representation of the presence of substrates
-    return 1  # Replace with actual calculation logic
-
-def rule27_cell_membrane_interactions(mol):
-    # Placeholder for actual interaction calculation
-    # This function should return a numerical representation of interactions
-    return 1  # Replace with actual calculation logic
-
-def rule28_small_polar_groups(mol):
-    # Placeholder for actual calculation of small polar groups
-    # This function should return a numerical representation of small polar groups
-    return rdMolDescriptors.CalcNumHBA(mol)  # Example: using number of HBA as a proxy
-
-def rule29_passive_diffusion_potential(mol):
-    # Placeholder for actual passive diffusion potential calculation
-    # This function should return a numerical representation of diffusion potential
-    return 1  # Replace with actual calculation logic
-
-def rule30_molecular_shape_size(mol):
-    return rdMolDescriptors.CalcMolFormula(mol)  # Example: using molecular formula as a proxy

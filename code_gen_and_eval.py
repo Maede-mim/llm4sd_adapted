@@ -276,7 +276,7 @@ if __name__ == "__main__":
     parser.add_argument("--list_num",       type=int, default=30)
     parser.add_argument("--output_dir",     type=str, default="llm4sd_results")
     parser.add_argument("--code_gen_folder",type=str, default="llm4sd_code_generation")
-    parser.add_argument("--api_key",        type=str, default="")
+    parser.add_argument("--api_key",        type=str, default="aa-Js0W8xmVQlcgnD66Pd3Oj5u8A8ZzpNPi5CPnAqUB07Oi7Oe8")
     parser.add_argument("--base_url",       type=str, default="https://api.gapgpt.app/v1")
     args = parser.parse_args()
 

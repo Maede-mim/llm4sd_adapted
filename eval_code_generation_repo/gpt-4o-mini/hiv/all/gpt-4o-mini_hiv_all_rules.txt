@@ -1,0 +1,411 @@
+def rule_molecular_weight(mol):
+    return rdMolDescriptors.CalcExactMolWt(mol)
+
+def rule_hb_donors(mol):
+    return rdMolDescriptors.CalcNumHBD(mol)
+
+def rule_hb_acceptors(mol):
+    return rdMolDescriptors.CalcNumHBA(mol)
+
+def rule_logp(mol):
+    return Crippen.MolLogP(mol)
+
+def rule_topological_polar_surface_area(mol):
+    return rdMolDescriptors.CalcTPSA(mol)
+
+def rule_rotatable_bonds(mol):
+    return rdMolDescriptors.CalcNumRotatableBonds(mol)
+
+def rule_aromatic_rings(mol):
+    return rdMolDescriptors.CalcNumAromaticRings(mol)
+
+def rule12345_functional_groups(mol):
+    amines = len(mol.GetSubstructMatches(Chem.MolFromSmarts('N')))
+    hydroxyls = len(mol.GetSubstructMatches(Chem.MolFromSmarts('O')))
+
+def rule67890_pKa(mol):
+    # Placeholder for pKa calculation; RDKit does not directly calculate pKa
+    # This function should return a number representing the pKa value
+    # For demonstration, returning a dummy value
+    return 7.0  # Replace with actual pKa calculation logic if available
+
+def rule111213_symmetry(mol):
+    # Placeholder for symmetry calculation; RDKit does not provide direct symmetry metrics
+    # This function should return a number representing the symmetry score
+    # For demonstration, returning a dummy value
+    return 1.0  # Replace with actual symmetry calculation logic if available
+
+def rule141516_halogens(mol):
+    halogens = len(mol.GetSubstructMatches(Chem.MolFromSmarts('[F,Cl,Br,I]')))
+    return halogens
+
+def rule171819_electronic_properties(mol):
+    # Placeholder for electronic property calculation; RDKit does not provide direct metrics
+    # This function should return a number representing the electronic property score
+    # For demonstration, returning a dummy value
+    return 1.0  # Replace with actual electronic property calculation logic if available
+
+def rule202122_steric_hindrance(mol):
+    # Placeholder for steric hindrance calculation; RDKit does not provide direct metrics
+    # This function should return a number representing the steric hindrance score
+    # For demonstration, returning a dummy value
+    return 1.0  # Replace with actual steric hindrance calculation logic if available
+
+def rule232425_charged_groups(mol):
+    charged_groups = len(mol.GetSubstructMatches(Chem.MolFromSmarts('[+,-]')))
+    return charged_groups
+
+def rule262728_solubility(mol):
+    # Placeholder for solubility calculation; RDKit does not provide direct solubility metrics
+    # This function should return a number representing the solubility score
+    # For demonstration, returning a dummy value
+    return 1.0  # Replace with actual solubility calculation logic if available
+
+def rule293031_stability(mol):
+    # Placeholder for stability calculation; RDKit does not provide direct stability metrics
+    # This function should return a number representing the stability score
+    # For demonstration, returning a dummy value
+    return 1.0  # Replace with actual stability calculation logic if available
+
+def rule323334_viral_interaction(mol):
+    # Placeholder for interaction calculation; RDKit does not provide direct interaction metrics
+    # This function should return a number representing the interaction score
+    # For demonstration, returning a dummy value
+    return 1.0  # Replace with actual interaction calculation logic if available
+
+def rule12345_binding_affinity(mol):
+    # Placeholder for actual docking study implementation
+    return 0  # Replace with actual binding affinity calculation
+
+def rule12346_molecular_dynamics(mol):
+    # Placeholder for actual molecular dynamics implementation
+    return 0  # Replace with actual molecular dynamics calculation
+
+def rule12347_resistance_potential(mol):
+    # Placeholder for actual resistance potential calculation
+    return 0  # Replace with actual resistance potential calculation
+
+def rule12348_pharmacokinetics(mol):
+    # Placeholder for actual pharmacokinetic profile calculation
+    return 0  # Replace with actual pharmacokinetic profile calculation
+
+def rule12349_toxicity_levels(mol):
+    # Placeholder for actual toxicity level calculation
+    return 0  # Replace with actual toxicity level calculation
+
+def rule12350_host_cell_interaction(mol):
+    # Placeholder for actual host cell interaction calculation
+    return 0  # Replace with actual host cell interaction calculation
+
+def rule12351_metabolic_pathways(mol):
+    # Placeholder for actual metabolic pathway calculation
+    return 0  # Replace with actual metabolic pathway calculation
+
+def rule12352_chiral_centers(mol):
+    return Chem.rdMolDescriptors.CalcNumChiralCenters(mol)
+
+def rule12353_aggregation_potential(mol):
+    # Placeholder for actual aggregation potential calculation
+    return 0  # Replace with actual aggregation potential calculation
+
+def rule12345_temperature_stability(mol):
+    # Placeholder function; RDKit does not directly calculate temperature stability.
+    # This function could return a constant value or a derived metric based on molecular properties.
+    return 37  # Assuming physiological temperature in Celsius
+
+def rule67890_drug_interaction(mol):
+    # Placeholder function; RDKit does not directly calculate drug interactions.
+    # This function could return a constant value or a derived metric based on molecular properties.
+    return 1  # Placeholder value indicating potential interaction
+
+def rule54321_molecular_flexibility(mol):
+    return rdMolDescriptors.CalcNumRotatableBonds(mol)
+
+def rule98765_structure_activity(mol):
+    # Placeholder function; RDKit does not directly calculate historical data.
+    # This function could return a constant value or a derived metric based on molecular properties.
+    return 0  # Placeholder value indicating no historical data
+
+def rule55302_sulfonamide(mol):
+    return mol.HasSubstructMatch(Chem.MolFromSmarts('S(=O)(=O)N'))
+
+def rule55302_hydrazine(mol):
+    return mol.HasSubstructMatch(Chem.MolFromSmarts('N=N'))
+
+def rule950021_aromatic_rings(mol):
+    return len(mol.GetAromaticAtoms())
+
+def rule950021_electron_withdrawing(mol):
+    return sum(1 for atom in mol.GetAtoms() if atom.GetAtomicNum() in [7, 8, 9, 17])  # N, O, F, Cl, Br, I
+
+def rule123456_num_rings(mol):
+    return rdMolDescriptors.CalcNumRings(mol)
+
+def rule123456_num_branches(mol):
+    return sum(1 for atom in mol.GetAtoms() if atom.GetDegree() > 2)
+
+def evaluate_molecule(mol):
+    results = {
+        'sulfonamide': rule55302_sulfonamide(mol),
+        'hydrazine': rule55302_hydrazine(mol),
+        'num_aromatic_rings': rule950021_aromatic_rings(mol),
+        'num_electron_withdrawing': rule950021_electron_withdrawing(mol),
+        'num_rings': rule123456_num_rings(mol),
+        'num_branches': rule123456_num_branches(mol),
+    }
+    return results
+
+def rule123456_aromatic_donors(mol):
+    # Check for aromatic rings and electron-donating groups
+    aromatic_count = sum(1 for atom in mol.GetAtoms() if atom.GetIsAromatic())
+    electron_donating_count = sum(1 for atom in mol.GetAtoms() if atom.GetSymbol() in ['O', 'N'] and atom.GetDegree() > 0)
+    return aromatic_count + electron_donating_count
+
+def rule789012_multiple_nitrogens(mol):
+    return sum(1 for atom in mol.GetAtoms() if atom.GetSymbol() == 'N')
+
+def rule345678_amides_nitro(mol):
+    amide_count = sum(1 for bond in mol.GetBonds() if bond.GetBondTypeAsDouble() == 1 and 
+                      (bond.GetBeginAtom().GetSymbol() == 'C' and bond.GetEndAtom().GetSymbol() == 'N' or
+                       bond.GetBeginAtom().GetSymbol() == 'N' and bond.GetEndAtom().GetSymbol() == 'C'))
+    nitro_count = sum(1 for atom in mol.GetAtoms() if atom.GetSymbol() == 'N' and atom.GetTotalNumHs() == 1)
+    return amide_count + nitro_count
+
+def rule55302_hb_donors(mol):
+    return rdMolDescriptors.CalcNumHBD(mol)
+
+def rule950021_hb_acceptors(mol):
+    return rdMolDescriptors.CalcNumHBA(mol)
+
+def rule_complexity(mol):
+    return rdMolDescriptors.CalcNumRings(mol) + rdMolDescriptors.CalcNumRotatableBonds(mol)
+
+def rule_electrophilic_centers(mol):
+    return sum(1 for atom in mol.GetAtoms() if atom.GetSymbol() in ['C', 'S'] and atom.GetImplicitValence() > 0)
+
+def rule_specific_functional_groups(mol):
+    functional_groups = ['C(=O)', 'S(=O)(=O)', 'N']
+    count = 0
+    for group in functional_groups:
+        if mol.HasSubstructMatch(Chem.MolFromSmarts(group)):
+            count += 1
+    return count
+
+def rule1_multiple_aromatic_rings(mol):
+    return rdMolDescriptors.CalcNumAromaticRings(mol)
+
+def rule2_excessive_aromaticity(mol):
+    return rdMolDescriptors.CalcNumAromaticRings(mol)  # This can be used to assess the number of aromatic rings
+
+def rule3_molecular_complexity(mol):
+    return Chem.rdMolDescriptors.CalcNumHeavyAtoms(mol)  # Count of heavy atoms as a measure of complexity
+
+def rule3_molecular_size(mol):
+    return Chem.rdMolDescriptors.CalcMolFormula(mol)  # This can be used to assess the size indirectly
+
+def rule12345_amine_sulfonamide(mol):
+    amine_count = len(mol.GetSubstructMatches(Chem.MolFromSmarts('N')) + mol.GetSubstructMatches(Chem.MolFromSmarts('N(=O)(=O)')) )
+    return amine_count
+
+def rule67890_hydrophobic_regions(mol):
+    return sum(1 for atom in mol.GetAtoms() if atom.GetAtomicNum() == 6 and atom.GetDegree() > 1)
+
+def rule11223_carboxylic_heterocycles(mol):
+    carboxylic_acid_count = len(mol.GetSubstructMatches(Chem.MolFromSmarts('C(=O)O')))
+    heterocycle_count = len(mol.GetSubstructMatches(Chem.MolFromSmarts('n1cnc2c1c(nc1c2c(n1)cnc1)ccn1')))
+    return carboxylic_acid_count + heterocycle_count
+
+def rule33445_aromatic_rings(mol):
+    return len([ring for ring in mol.GetRingInfo().AtomRings() if Chem.rdchem.Chem.MolOps.IsAromatic(mol.GetSubstructMatch(Chem.MolFromSmarts('c')))])
+
+def rule55667_complexity(mol):
+    return mol.GetNumAtoms() + mol.GetNumBonds()  # A simple measure of complexity
+
+def rule7_electron_withdrawing_groups(mol):
+    # Define a list of common electron-withdrawing groups
+    ew_groups = ['[N+](=O)[O-]', 'S(=O)(=O)', 'C(=O)']
+    count = 0
+    for group in ew_groups:
+        count += len(mol.GetSubstructMatches(Chem.MolFromSmarts(group)))
+    return count
+
+def rule8_basic_nitrogen_aromatic(mol):
+    # Count the number of aromatic nitrogens
+    aromatic_nitrogens = mol.GetSubstructMatches(Chem.MolFromSmarts('aN'))
+    return len(aromatic_nitrogens)
+
+def rule9_long_aliphatic_chains(mol):
+    # Count the number of aliphatic carbon atoms
+    aliphatic_carbons = mol.GetSubstructMatches(Chem.MolFromSmarts('C'))
+    # Filter out aromatic carbons
+    aliphatic_count = sum(1 for atom in aliphatic_carbons if not mol.GetAtomWithIdx(atom[0]).GetIsAromatic())
+    return aliphatic_count
+
+def rule1_aromatic_rings(mol):
+    return Chem.Lipinski.NumAromaticRings(mol)
+
+def rule2_nitrogen_groups(mol):
+    return sum(1 for atom in mol.GetAtoms() if atom.GetAtomicNum() == 7)  # Nitrogen has atomic number 7
+
+def rule3_sulfonyl_phosphoryl(mol):
+    sulfonyl_count = sum(1 for bond in mol.GetBonds() if bond.GetBondTypeAsDouble() == 1.5 and 
+                         (bond.GetBeginAtom().GetAtomicNum() == 16 or bond.GetEndAtom().GetAtomicNum() == 16))  # Sulfur
+    phosphoryl_count = sum(1 for atom in mol.GetAtoms() if atom.GetAtomicNum() == 15)  # Phosphorus
+    return sulfonyl_count + phosphoryl_count
+
+def rule4_specific_functional_groups(mol):
+    functional_groups = ['OH', 'COOH', 'NH2', 'CHO']  # Hydroxyl, Carboxyl, Amino, Aldehyde
+    count = 0
+    for group in functional_groups:
+        if mol.HasSubstructMatch(Chem.MolFromSmarts(group)):
+            count += 1
+    return count
+
+def rule55302_hb_donors(mol):
+    return rdMolDescriptors.CalcNumHBD(mol)
+
+def rule950021_hb_acceptors(mol):
+    return rdMolDescriptors.CalcNumHBA(mol)
+
+def rule5_aromatic_heterocycles(mol):
+    return sum(1 for atom in mol.GetAtoms() if atom.GetIsAromatic())
+
+def rule6_molecular_complexity(mol):
+    # Calculate the number of heavy atoms (non-hydrogen atoms)
+    heavy_atoms = mol.GetNumHeavyAtoms()
+    # Calculate the number of rings in the molecule
+    num_rings = mol.GetNumRings()
+    # Return a combined score based on heavy atoms and rings
+    return heavy_atoms + num_rings
+
+def rule1_aromatic_heterocycles(mol):
+    aromatic_count = sum(1 for atom in mol.GetAtoms() if atom.GetIsAromatic())
+    heterocyclic_count = sum(1 for ring in mol.GetRingInfo().AtomRings() 
+                             if any(atom.GetAtomicNum() == 7 for atom in [mol.GetAtomWithIdx(idx) for idx in ring]))
+    return aromatic_count + heterocyclic_count
+
+def rule2_amides_sulfonamides(mol):
+    amide_count = len(Chem.MolFromSmarts('C(=O)N').GetSubstructMatches(mol))
+    sulfonamide_count = len(Chem.MolFromSmarts('S(=O)(=O)N').GetSubstructMatches(mol))
+    return amide_count + sulfonamide_count
+
+def rule3_carbon_chain_complexity(mol):
+    carbon_count = sum(1 for atom in mol.GetAtoms() if atom.GetAtomicNum() == 6)
+    return carbon_count  # This function returns the number of carbon atoms
+
+def rule4_nitro_groups(mol):
+    nitro_count = len(Chem.MolFromSmarts('N(=O)=O').GetSubstructMatches(mol))
+    return nitro_count
+
+def rule5_aromatic_halogens(mol):
+    aromatic_rings = [ring for ring in mol.GetRingInfo().AtomRings() if Chem.rdchem.Chem.Mol.GetRingInfo(mol).IsAromatic(ring)]
+    halogen_count = sum(1 for atom in mol.GetAtoms() if atom.GetAtomicNum() in [9, 17, 35, 53])  # F, Cl, Br, I
+    return len(aromatic_rings) * halogen_count
+
+def rule6_amides_and_carboxylic_acids(mol):
+    has_amide = any(atom.GetSymbol() == 'N' and atom.GetDegree() == 1 and any(neighbor.GetSymbol() == 'C' and neighbor.GetDegree() == 3 for neighbor in atom.GetNeighbors()) for atom in mol.GetAtoms())
+    has_carboxylic_acid = any(atom.GetSymbol() == 'C' and atom.GetDegree() == 4 and any(neighbor.GetSymbol() == 'O' for neighbor in atom.GetNeighbors()) for atom in mol.GetAtoms())
+    return int(has_amide and has_carboxylic_acid)
+
+def rule7_conjugated_double_bonds_and_hydroxyls(mol):
+    double_bond_count = sum(1 for bond in mol.GetBonds() if bond.GetBondTypeAsDouble() == 2.0)
+    hydroxyl_count = sum(1 for atom in mol.GetAtoms() if atom.GetAtomicNum() == 8 and any(neighbor.GetSymbol() == 'C' for neighbor in atom.GetNeighbors()))  # O connected to C
+    return double_bond_count * hydroxyl_count
+
+def rule1_aromatic_electron_withdrawing(mol):
+    aromatic_atoms = [atom for atom in mol.GetAtoms() if atom.GetIsAromatic()]
+    electron_withdrawing_groups = ['N', 'O', 'F', 'Cl', 'Br', 'I', 'S']
+    count = sum(1 for atom in aromatic_atoms if atom.GetSymbol() in electron_withdrawing_groups)
+    return count
+
+def rule2_nitrogen_heterocycles(mol):
+    nitrogen_count = sum(1 for atom in mol.GetAtoms() if atom.GetSymbol() == 'N' and atom.GetIsAromatic())
+    return nitrogen_count
+
+def rule3_functional_groups(mol):
+    functional_groups = ['OH', 'NH2', 'COOH', 'NO2', 'CHO', 'C=O', 'C=C']
+    count = 0
+    for fg in functional_groups:
+        if mol.HasSubstructMatch(Chem.MolFromSmarts(fg)):
+            count += 1
+    return count
+
+def rule4_strong_electron_withdrawing_groups(mol):
+    # Define a list of common strong electron-withdrawing groups
+    ewgs = ['N(=O)=O', 'C(=O)N', 'C(=O)O', 'C(=N)', 'C#N']
+    count = 0
+    for ewg in ewgs:
+        if mol.HasSubstructMatch(Chem.MolFromSmarts(ewg)):
+            count += 1
+    return count
+
+def rule5_complex_structures(mol):
+    # Count the number of aromatic rings
+    return Chem.GetSSSR(mol)
+
+def rule6_basic_nitrogen_atoms(mol):
+    # Count basic nitrogen atoms (e.g., amines)
+    return sum(1 for atom in mol.GetAtoms() if atom.GetAtomicNum() == 7 and atom.GetFormalCharge() == 0)
+
+def rule7_hydrazine_groups(mol):
+    # Define a SMARTS pattern for hydrazine (N2H4) or similar nitrogen-rich groups
+    hydrazine_pattern = 'N-N'
+    return 1 if mol.HasSubstructMatch(Chem.MolFromSmarts(hydrazine_pattern)) else 0
+
+def rule8_aromatic_donors(mol):
+    aromatic_atoms = [atom for atom in mol.GetAtoms() if atom.GetIsAromatic()]
+    electron_donating_substituents = ['-OH', '-OCH3', '-NH2', '-NHR', '-NR2']  # Example substituents
+    count = 0
+    for atom in aromatic_atoms:
+        for sub in electron_donating_substituents:
+            if mol.HasSubstructMatch(Chem.MolFromSmarts(sub)):
+                count += 1
+                break
+    return count
+
+def rule9_carbonyl_nitrogen(mol):
+    carbonyl_count = rdMolDescriptors.CalcNumCarbonyls(mol)  # Count of C=O groups
+    nitrogen_count = rdMolDescriptors.CalcNumN(mol)  # Count of nitrogen atoms
+    return carbonyl_count * nitrogen_count  # Return product as a measure of presence
+
+def rule1_hydroxyl_carbonyl(mol):
+    hydroxyl_count = rdMolDescriptors.CalcNumHBD(mol)  # Count of -OH groups
+    carbonyl_count = rdMolDescriptors.CalcNumCarbonyls(mol)  # Count of C=O groups
+    return hydroxyl_count + carbonyl_count  # Return total count
+
+def rule2_nitrogen_heterocycles(mol):
+    nitrogen_heterocycles = ['n1ccccc1', 'n1cnccn1', 'n1ccccn1']  # Example SMARTS for nitrogen-containing heterocycles
+    count = 0
+    for smarts in nitrogen_heterocycles:
+        if mol.HasSubstructMatch(Chem.MolFromSmarts(smarts)):
+            count += 1
+    return count
+
+def rule3_aromatic_substituents(mol):
+    aromatic_substituents = ['c1ccccc1', 'c1ccncc1', 'c1cc(=O)cc1']  # Example SMARTS for aromatic substituents
+    count = 0
+    for smarts in aromatic_substituents:
+        if mol.HasSubstructMatch(Chem.MolFromSmarts(smarts)):
+            count += 1
+    return count
+
+def rule55302_hb_donors(mol):
+    return rdMolDescriptors.CalcNumHBD(mol)
+
+def rule950021_hb_acceptors(mol):
+    return rdMolDescriptors.CalcNumHBA(mol)
+
+def rule123456_sulfonamide(mol):
+    sulfonamide_smarts = "[S](=O)(=O)[N]"
+    sulfonyl_smarts = "[S](=O)(=O)"
+    sulfonamide_matches = mol.GetSubstructMatches(Chem.MolFromSmarts(sulfonamide_smarts))
+    sulfonyl_matches = mol.GetSubstructMatches(Chem.MolFromSmarts(sulfonyl_smarts))
+    return len(sulfonamide_matches) + len(sulfonyl_matches)
+
+def rule789012_aromatic_rings(mol):
+    return len(Chem.GetAromaticRings(mol))
+
+def rule345678_electron_withdrawing(mol):
+    ewg_smarts = "[F,Cl,Br,I,N+](=O) | [C](=O) | [N](=O)"
+    ewg_matches = mol.GetSubstructMatches(Chem.MolFromSmarts(ewg_smarts))
+    return len(ewg_matches)
