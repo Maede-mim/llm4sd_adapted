@@ -1,0 +1,12 @@
+### Summary of Rules for Inhibiting BACE-1
+
+**Rule 1**: **Presence of Functional Groups**
+- If a molecule contains sulfonamide (S(=O)(=O)N) or amide (C(=O)N) groups, it is more likely to inhibit BACE-1 (label 1).
+
+**Rule 2**: **Fluorinated Aromatic Rings**
+- If a molecule has one or more fluorinated aromatic rings, it is more likely to inhibit BACE-1 (label 1).
+
+**Rule 3**: **Positively Charged Amino Groups**
+- If a molecule contains a positively charged amino group (e.g., NH3+), it is more likely to inhibit BACE-1 (label 1). 
+
+These rules are derived from analyzing the structural features and chemical properties of the molecules in relation to their inhibitory activity against BACE-1.

@@ -4,6 +4,7 @@ import math
 from math import sqrt
 import pandas as pd
 import os
+import sys
 import json
 import warnings
 
@@ -21,6 +22,8 @@ from sklearn.preprocessing import StandardScaler
 from sklearn.ensemble import RandomForestClassifier, RandomForestRegressor
 from sklearn.metrics import mean_squared_error
 from sklearn.metrics import roc_auc_score, mean_absolute_error
+
+sys.stdout.reconfigure(encoding='utf-8')
 
 parser = argparse.ArgumentParser()
 parser.add_argument('--dataset', type=str, default='bbbp', help='dataset name in lower case')
@@ -156,7 +159,7 @@ def evaluation(generated_code, valid_function_names):
 
         for seed in seeds:
             # random forest
-            with open('llm4sd_models.json', 'r') as model_parms:
+            with open('llm4sd_models.json', 'r', encoding='utf-8') as model_parms:
                 best_models = json.load(model_parms)
             if args.dataset in ['sider', 'tox21']:
                 best_params = best_models[args.dataset][args.subtask]
@@ -185,7 +188,7 @@ def evaluation(generated_code, valid_function_names):
         # store the results
         file_name = f'{args.model}_{args.dataset}{subtask_name}_{args.knowledge_type}_rules_test_roc_auc.txt'
         file_path = os.path.join(result_folder, file_name)
-        with open(file_path, 'w') as f:
+        with open(file_path, 'w', encoding='utf-8') as f:
             for item in average_roc_auc_test:
                 f.write("%s\n" % item)
             f.write(f"\n\nAverage test ROC-AUC: {np.mean(average_roc_auc_test)} \n")
@@ -194,7 +197,7 @@ def evaluation(generated_code, valid_function_names):
         rmse_test_list = []
         rmse_valid_list = []
         for seed in seeds:
-            with open('llm4sd_models.json', 'r') as model_parms:
+            with open('llm4sd_models.json', 'r', encoding='utf-8') as model_parms:
                 best_models = json.load(model_parms)
             best_params = best_models[args.dataset]
             best_params['random_state'] = seed
@@ -219,7 +222,7 @@ def evaluation(generated_code, valid_function_names):
         # store the results
         file_name = f'{args.model}_{args.dataset}_{args.knowledge_type}_rules_test_rmse.txt'
         file_path = os.path.join(result_folder, file_name)
-        with open(file_path, 'w') as f:
+        with open(file_path, 'w', encoding='utf-8') as f:
             for item in rmse_test_list:
                 f.write("%s\n" % item)
             f.write(f"\n\nAverage test RMSE: {np.mean(rmse_test_list)} \n")
@@ -259,7 +262,7 @@ def evaluation(generated_code, valid_function_names):
         # store the results
         file_name = f'{args.model}_{args.subtask}_{args.knowledge_type}_rules_test_mae.txt'
         file_path = os.path.join(result_folder, file_name)
-        with open(file_path, 'w') as f:
+        with open(file_path, 'w', encoding='utf-8') as f:
             for item in mae_test_list:
                 f.write("%s\n" % item)
             f.write(f"\n\nAverage test MAE: {np.mean(mae_test_list)} \n")
@@ -301,15 +304,15 @@ if __name__ == '__main__':
     inference_file_path = os.path.join(inference_folder, inference_file_name)
 
     if args.knowledge_type == 'synthesize':
-        with open(synthesize_file_path, 'r') as f:
+        with open(synthesize_file_path, 'r', encoding='utf-8') as f:
             generated_code = f.read()
     elif args.knowledge_type == 'inference':
-        with open(inference_file_path, 'r') as f:
+        with open(inference_file_path, 'r', encoding='utf-8') as f:
             generated_code = f.read()
     elif args.knowledge_type == 'all':
-        with open(synthesize_file_path, 'r') as f:
+        with open(synthesize_file_path, 'r', encoding='utf-8') as f:
             synthesize_code = f.read()
-        with open(inference_file_path, 'r') as f:
+        with open(inference_file_path, 'r', encoding='utf-8') as f:
             inference_code = f.read()
         generated_code = synthesize_code + '\n' + inference_code  # combine synthesize_code and inference_code
     else:
@@ -318,4 +321,3 @@ if __name__ == '__main__':
     exec(generated_code, globals())
     function_names = [line.split()[1].split('(')[0] for line in generated_code.split('\n') if line.startswith('def ')]
     evaluation(generated_code, function_names)
-    

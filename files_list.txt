@@ -1,0 +1,2539 @@
+================================================================================
+PYTHON FILES (.py)
+================================================================================
+
+
+────────────────────────────────────────────────────────────────────────────────
+FILE: code_gen_and_eval.py
+────────────────────────────────────────────────────────────────────────────────
+
+import openai
+import time
+import os
+import json
+import re
+import multiprocessing
+import numpy as np
+import argparse
+import math
+from math import sqrt
+import pandas as pd
+
+import rdkit
+from rdkit import Chem, rdBase
+from rdkit.Chem import rdMolDescriptors
+from rdkit.Chem import Descriptors, Crippen, Lipinski, MolSurf, Fragments
+from rdkit.Chem.rdMolDescriptors import CalcNumAliphaticCarbocycles, CalcNumAromaticCarbocycles
+from mordred import Weight, WienerIndex, RotatableBond, EccentricConnectivityIndex
+from rdkit.Chem import rdchem
+from rdkit.Chem import rdmolops
+from rdkit.Chem import AllChem
+
+
+from sklearn.preprocessing import StandardScaler
+from sklearn.ensemble import RandomForestClassifier, RandomForestRegressor
+from sklearn.metrics import mean_squared_error
+from sklearn.metrics import roc_auc_score, mean_absolute_error
+
+parser = argparse.ArgumentParser()
+parser.add_argument('--dataset', type=str, default='bbbp', help='dataset/task name')
+parser.add_argument('--subtask', type=str, default='', help='subtask of tox21/sider/qm9 dataset')
+parser.add_argument('--model', type=str, default='galactica-6.7b', help='LLM model')
+parser.add_argument('--knowledge_type', type=str, default='all', help='synthesize/inference/all')
+parser.add_argument('--list_num', type=int, default=30, help='number of sample lists (30/50) for inference')
+parser.add_argument('--output_dir', type=str, default='eval_result', help='output folder')
+parser.add_argument('--code_gen_folder', type=str, default='eval_code_generation_repo')
+parser.add_argument('--api_key', type=str, default='', help='openai key')
+args = parser.parse_args()
+
+prompt = '''Question: Please generate the following rules to code like the following examples. You can define function name by yourself. Please ensure the code is executable! Each rule can have multiple functions! Don't make mistakes like ''rdkit.Chem.rdMolDescriptors' has no attribute 'CalXXX'. Don't skip rules! All functions have to return numbers and takes one argument mol!:
+# Rule 1: Molecule should have a minimum of two hydrogen bond donors
+def rule55302_hb_donors1232143(mol):
+    return rdMolDescriptors.CalcNumHBD(mol)
+
+# Rule 2: The molecule should have at least three hydrogen bond acceptors
+def rule950021_hb_acceptor35749(mol):
+    return rdMolDescriptors.CalcNumHBA(mol)
+---------------------'''
+
+fix_prompt = """Please regenerate and ensure all the code are executable and correct!"""
+
+
+# load csv datasets from a directory
+def load_data(which='train'):
+    if args.dataset in ["alpha", "c_v", "Delta_epsilon", "epsilon_HOMO",
+                        "epsilon_LUMO", "G", "H", "mu", "R^2", "U_0", "U", "ZPVE"]:
+        dataset_folder = os.path.join('scaffold_datasets', 'qm9')
+    else:
+        dataset_folder = os.path.join('scaffold_datasets', args.dataset)
+    if args.subtask == "":
+        file_name = args.dataset + '_' + which + '.csv'
+    else:
+        file_name = args.subtask + '_' + which + '.csv'
+    file_path = os.path.join(dataset_folder, file_name)
+    df = pd.read_csv(file_path)
+
+    if args.dataset == 'bbbp':
+        y = df['p_np'].tolist()
+    elif args.dataset == 'clintox':
+        y = df['CT_TOX'].tolist()
+    elif args.dataset == 'hiv':
+        y = df['HIV_active'].tolist()
+    elif args.dataset == 'bace':
+        y = df['Class'].tolist()
+    elif args.dataset == 'lipophilicity':
+        y = df['exp'].tolist()
+    elif args.dataset == 'esol':
+        y = df['ESOL predicted log solubility in mols per litre'].tolist()
+    elif args.dataset == 'freesolv':
+        y = df['calc'].tolist()
+    elif args.dataset in ['tox21', 'sider', 'qm9']:
+        y = df[args.subtask].tolist()
+    else:
+        raise NotImplementedError(f"Load Dataset Error")
+
+    if args.dataset != 'bace':
+        smiles_list = df['smiles'].tolist()
+    else:
+        smiles_list = df['mol'].tolist()
+    return smiles_list, y
+
+
+# automatically generate code based on prompt
+def auto_gen_code(prompt):
+    openai.api_key = args.api_key
+    while True:
+        try:
+            response = openai.ChatCompletion.create(
+                model="gpt-4-turbo",
+                messages=[{"role": "user", "content": prompt}],
+                max_tokens=2000,
+                temperature=0.1,
+            )
+            # If no exception is raised, the request was successful, so we break out of the loop
+            break
+        except Exception as e:
+            print(f"An error occurred: {str(e)}")
+            time.sleep(2)
+    
+    generated_code = response.choices[0].message.content
+
+    pattern = r"(def [a-zA-Z_][a-zA-Z0-9_]*\(.+\):(?:\n(?:    .+\n)+)+)"
+    matches = re.findall(pattern, generated_code, re.MULTILINE)
+
+    generated_code = '\n'.join(matches)
+
+    return generated_code
+
+
+def worker(content):
+    temp_prompt = prompt + content
+    return auto_gen_code(temp_prompt)
+
+
+def get_function_code(generated_code, function_name):
+    lines = generated_code.split('\n')
+    start = -1
+    for i in range(len(lines)):
+        if lines[i].strip().startswith('def ' + function_name):
+            start = i
+            break
+    if start == -1:
+        return None  # Function not found
+    end = start + 1
+    while end < len(lines) and lines[end].startswith(' '):  # Continue until we reach a line not indented
+        end += 1
+    return '\n'.join(lines[start:end])
+
+
+def update_temp_py_file(code_repo_dir, old_function_code, rectified_code):
+    # read the original file
+    with open(code_repo_dir, 'r') as f:
+        file_content = f.read()
+
+    # replace the old function definition with the new one
+    file_content = file_content.replace(old_function_code, rectified_code)
+
+    # write the content back to the file
+    with open(code_repo_dir, 'w') as f:
+        f.write(file_content)
+
+
+def get_code_repo():
+    if args.subtask != '':
+        subtask_name = '_' + args.subtask
+    else:
+        subtask_name = ''
+    if args.knowledge_type == 'inference':
+        subfolder = f"sample_{args.list_num}"
+    else:
+        subfolder = ""
+    output_folder = os.path.join(args.code_gen_folder, args.model, args.dataset, args.knowledge_type, subfolder)
+    if not os.path.exists(output_folder):
+        os.makedirs(output_folder)
+
+    file_name = f"{args.model}_{args.dataset}{subtask_name}_{args.knowledge_type}_rules.txt"
+    code_repo_dir = os.path.join(output_folder, file_name)
+    return code_repo_dir
+
+
+def validate_functions(generated_code):
+    exec(generated_code, globals())
+    # Create a file using generated_code
+    code_repo_dir = get_code_repo()
+    with open(code_repo_dir, 'w') as f:
+        f.write(generated_code)
+
+    # Get a list of all the function names in the generated code
+    function_names = [line.split()[1].split('(')[0] for line in generated_code.split('\n') if line.startswith('def ')]
+    valid_function_names = function_names.copy()  # Make a copy of the function names
+
+    MAX_RETRIES = 3
+    # Create a dummy molecule for testing functions
+    mol = Chem.MolFromSmiles('CC')
+    skipped_indices = []  # A list to record the indices of the skipped functions
+    features = []
+
+    for j, function_name in enumerate(function_names):
+        solve_flag = False
+        try:
+            feature = globals()[function_name](mol)
+            if feature is None or not isinstance(feature, (int, float)):
+                valid_function_names.remove(function_name)
+            else:
+                solve_flag = True
+        except Exception as e:
+            error_message = str(e)
+            for retry in range(MAX_RETRIES):
+                print(f"Error in function {function_name}: {error_message}")
+                print("Attempting to rectify the code...")
+                if retry == 0:
+                    function_code = get_function_code(generated_code, function_name)
+                    old_function_code = function_code
+                rectify_prompt = ("The function is incorrect. Please rectify the code! Here is the function code and its corresponding error! Please keep the function name unchanged! The function cannot raise errors and can only return number!")
+                rectify_prompt += f"\n\n### Function {function_name}:\n{function_code}\n\n### Error:\n{error_message}\n\n### Rectified Code:"
+                rectified_code = auto_gen_code(rectify_prompt)
+
+                # Update function name based on rectified_code
+                try:  # Try executing the rectified function
+                    exec(rectified_code, globals())  # Replace the erroneous function with the rectified one
+                    # get the new function name in rectified_code
+                    function_name = [line.split()[1].split('(')[0] for line in rectified_code.split('\n') if line.startswith('def ')][0]
+                    feature = globals()[function_name](mol)
+                    if feature is None:
+                        function_code = rectified_code
+                        continue
+                    if feature is not None and isinstance(feature, (int, float)):
+                        features.append(feature)
+                        solve_flag = True
+                except Exception as e:
+                    print(f"Error in rectified function {function_name} after {retry + 1} retries: {str(e)}")
+                    function_code = rectified_code
+                    error_message = str(e)
+                    solve_flag = False
+                if solve_flag:
+                    break
+            if j not in skipped_indices and not solve_flag:
+                skipped_indices.append(j)
+                print(f"Skipping function {function_name} after {MAX_RETRIES} retries.")
+            if solve_flag:
+                update_temp_py_file(code_repo_dir, old_function_code, rectified_code)
+            else:
+                update_temp_py_file(code_repo_dir, old_function_code, '')
+            if not solve_flag:
+                valid_function_names.remove(function_name)  # Remove the function from the list
+                print(f"Discarding function {function_name} after {MAX_RETRIES} retries.")
+
+    return valid_function_names, skipped_indices
+
+
+def exec_code(smiles_list, valid_function_names):
+    smiles_feat = []
+
+    for i, smiles in enumerate(smiles_list):
+        mol = Chem.MolFromSmiles(smiles)
+        features = []
+        for function_name in valid_function_names:  # Loop over the valid function names
+            try:
+                feature = globals()[function_name](mol)
+                if feature is not None and isinstance(feature, (int, float)):
+                    features.append(feature)
+                else:
+                    features.append(np.nan)
+            except Exception as e:
+                print(f"Unexpected error in function {function_name}: {str(e)}")
+                features.append(np.nan)
+        smiles_feat.append(features)
+
+    return smiles_feat
+
+
+def dropna(X):
+    X = pd.DataFrame(X)
+    X = X.dropna(axis=1)
+    X = X.values.tolist()
+    return X
+
+
+def evaluation(generated_code, valid_function_names):
+    smiles_list, y_train = load_data('train')
+    X_train = exec_code(smiles_list, valid_function_names)
+
+    smiles_list, y_valid = load_data('valid')
+    X_valid = exec_code(smiles_list, valid_function_names)
+
+    smiles_list, y_test = load_data('test')
+    X_test = exec_code(smiles_list, valid_function_names)
+    seeds = [0, 1, 2, 3, 4]
+
+    if args.subtask != '':
+        subtask_name = '_' + args.subtask
+    else:
+        subtask_name = ''
+
+    if args.knowledge_type in ['inference', 'all']:
+        subfolder = f"sample_{args.list_num}"
+    else:
+        subfolder = ''
+    result_folder = os.path.join(args.output_dir, args.model, args.dataset, args.knowledge_type, subfolder)
+    if not os.path.exists(result_folder):
+        os.makedirs(result_folder)
+
+    X_train = dropna(X_train)
+    X_valid = dropna(X_valid)
+    X_test = dropna(X_test)
+
+    if args.dataset in ['bbbp', 'clintox', 'hiv', 'bace', 'tox21', 'sider']:
+
+        average_roc_auc_test = []
+        average_roc_auc_valid = []
+
+        # Normalize scaler
+        scaler = StandardScaler()
+        X_valid = [sublist[:len(X_train[0])] for sublist in X_valid]
+        X_test = [sublist[:len(X_train[0])] for sublist in X_test]
+
+        X_train = scaler.fit_transform(X_train)
+        X_valid = scaler.transform(X_valid)
+        X_test = scaler.transform(X_test)
+
+        for seed in seeds:
+            # random forest
+            with open('llm4sd_models.json', 'r') as model_parms:
+                best_models = json.load(model_parms)
+            if args.dataset in ['sider', 'tox21']:
+                best_params = best_models[args.dataset][args.subtask]
+            else:
+                best_params = best_models[args.dataset]
+
+            best_params['random_state'] = seed
+            clf = RandomForestClassifier(**best_params)
+            clf.fit(X_train, y_train)
+            y_valid_proba = clf.predict_proba(X_valid)[:, 1]
+            y_test_proba = clf.predict_proba(X_test)[:, 1]
+            average_roc_auc_test.append(roc_auc_score(y_test, y_test_proba))
+            average_roc_auc_valid.append(roc_auc_score(y_valid, y_valid_proba))
+
+        print('=================================================')
+        print(f"Average test ROC-AUC: {np.mean(average_roc_auc_test)}")
+        print(f"Average valid ROC-AUC: {np.mean(average_roc_auc_valid)}")
+        print(f"Standard deviation of test ROC-AUC: {np.std(average_roc_auc_test)}")
+        print(f"Standard deviation of valid ROC-AUC: {np.std(average_roc_auc_valid)}")
+        print('===================================================')
+
+        # store the results
+        file_name = f'{args.model}_{args.dataset}{subtask_name}_{args.knowledge_type}_rules_test_roc_auc.txt'
+        file_path = os.path.join(result_folder, file_name)
+        with open(file_path, 'w') as f:
+            for item in average_roc_auc_test:
+                f.write("%s\n" % item)
+            f.write(f"\n\nAverage test ROC-AUC: {np.mean(average_roc_auc_test)} \n")
+            f.write(f"Standard deviation of test ROC-AUC: {np.std(average_roc_auc_test)}")
+    elif args.dataset in ['esol', 'lipophilicity', 'freesolv']:
+        rmse_test_list = []
+        rmse_valid_list = []
+        for seed in seeds:
+            with open('llm4sd_models.json', 'r') as model_parms:
+                best_models = json.load(model_parms)
+            best_params = best_models[args.dataset]
+            best_params['random_state'] = seed
+            clf = RandomForestRegressor(**best_params)
+            clf.fit(X_train, y_train)
+            y_valid_pred = clf.predict(X_valid)
+            y_test_pred = clf.predict(X_test)
+            # Compute the RMSE
+            rmse_test = sqrt(mean_squared_error(y_test, y_test_pred))
+            rmse_valid = sqrt(mean_squared_error(y_valid, y_valid_pred))
+            rmse_test_list.append(rmse_test)
+            rmse_valid_list.append(rmse_valid)
+
+        print('=================================================')
+        print(f"Average test RMSE: {np.mean(rmse_test_list)}")
+        print(f"Average valid RMSE: {np.mean(rmse_valid_list)}")
+        print(f"Standard deviation of test RMSE: {np.std(rmse_test_list)}")
+        print(f"Standard deviation of valid RMSE: {np.std(rmse_valid_list)}")
+        print('=================================================')
+        # store the results
+        file_name = f'{args.model}_{args.dataset}_{args.knowledge_type}_rules_test_rmse.txt'
+        file_path = os.path.join(result_folder, file_name)
+        with open(file_path, 'w') as f:
+            for item in rmse_test_list:
+                f.write("%s\n" % item)
+            f.write(f"\n\nAverage test RMSE: {np.mean(rmse_test_list)} \n")
+            f.write(f"Standard deviation of test RMSE: {np.std(rmse_test_list)}")
+    elif args.dataset == 'qm9':
+        mae_test_list = []
+        mae_valid_list = []
+        scaler = StandardScaler()
+
+        np.nan_to_num(X_train, nan=0, posinf=0, neginf=0)
+        np.nan_to_num(X_valid, nan=0, posinf=0, neginf=0)
+        np.nan_to_num(X_test, nan=0, posinf=0, neginf=0)
+
+        X_train = scaler.fit_transform(X_train)
+        X_valid = scaler.transform(X_valid)
+        X_test = scaler.transform(X_test)
+
+        for seed in seeds:
+            # Normalize scaler
+            clf = RandomForestRegressor(random_state=seed)
+            clf.fit(X_train, y_train)
+            y_valid_pred = clf.predict(X_valid)
+            y_test_pred = clf.predict(X_test)
+
+            # Compute the MAE
+            mae_test = mean_absolute_error(y_test, y_test_pred)
+            mae_valid = mean_absolute_error(y_valid, y_valid_pred)
+            mae_test_list.append(mae_test)
+            mae_valid_list.append(mae_valid)
+        print('=================================================')
+        print(f"Average test MAE: {np.mean(mae_test_list)}")
+        print(f"Average valid MAE: {np.mean(mae_valid_list)}")
+        print(f"Standard deviation of test MAE: {np.std(mae_test_list)}")
+        print(f"Standard deviation of valid MAE: {np.std(mae_valid_list)}")
+        print('=================================================')
+        # store the results
+        file_name = f'{args.model}_{args.subtask}_{args.knowledge_type}_rules_test_mae.txt'
+        file_path = os.path.join(result_folder, file_name)
+        with open(file_path, 'w') as f:
+            for item in mae_test_list:
+                f.write("%s\n" % item)
+            f.write(f"\n\nAverage test MAE: {np.mean(mae_test_list)} \n")
+            f.write(f"Standard deviation of test MAE: {np.std(mae_test_list)}")
+    else:
+        raise NotImplementedError(f"Dataset Name Error: {args.dataset}.")
+
+
+def reward_calculation(contents):
+    max_tries = 3
+    for i in range(max_tries):
+        solve_flag = False
+        try:
+            pool = multiprocessing.Pool(multiprocessing.cpu_count())
+            generated_code_list = pool.map(worker, contents)
+            
+            # obtain the first element of each tuple
+            generated_code_list_result = [x for x in generated_code_list]
+            generated_code = '\n'.join(generated_code_list_result)
+
+            valid_function_names, skipped_indices = validate_functions(generated_code)
+            solve_flag = True
+            break
+        except Exception as e:
+            print(f"Error in reward_calculation(): {str(e)}")
+            # retry the whole process
+            continue
+    
+    if not solve_flag:
+        print(f"Failed to generate code after {max_tries} retries.")
+        return None
+
+    # prine number of function names
+    print('number of generated functions: ', len(valid_function_names))
+    code_repo_dir = get_code_repo()
+    with open(code_repo_dir, 'r') as f:
+        generated_code = f.read()
+    evaluation(generated_code, valid_function_names)
+    return generated_code
+
+
+def split_string_into_parts(s, max_lines_per_part=10):
+    lines = s.splitlines()
+    num_parts = math.ceil(len(lines) / max_lines_per_part)
+    split_points = [len(lines) * i // num_parts for i in range(num_parts + 1)]
+    return ['\n'.join(lines[split_points[i]:split_points[i + 1]]) for i in range(num_parts)]
+
+
+def get_synthesize_file_path():
+    dataset = args.dataset
+    if args.dataset in ['sider', 'tox21']:
+        subtask_name = "_" + args.subtask
+    elif args.dataset == 'qm9':
+        subtask_name = ""
+        dataset = args.subtask
+    else:
+        subtask_name = ""
+    synthesize_file_folder = os.path.join('synthesize_model_response', args.model, dataset)
+    synthesize_file_name = f'{args.model}{subtask_name}_pk_response.txt'
+    synthesize_file_path = os.path.join(synthesize_file_folder, synthesize_file_name)
+    return synthesize_file_path
+
+
+def get_inference_file_path():
+    if args.subtask != '':
+        subtask_name = args.subtask + '_'
+    else:
+        subtask_name = ""
+    inference_file_folder = os.path.join('summarized_inference_rules', args.model, args.dataset)
+    inference_file_name = f"{args.model}_{args.dataset}_{subtask_name}dk_response_sample_{args.list_num}_summarized_rules.txt"
+    inference_file_path = os.path.join(inference_file_folder, inference_file_name)
+    return inference_file_path
+
+
+def get_synthesize_inference_code():
+    if args.subtask != '':
+        subtask_name = '_' + args.subtask
+    else:
+        subtask_name = ''
+    synthesize_folder = os.path.join(args.code_gen_folder, args.model, args.dataset, "synthesize")
+    inference_folder = os.path.join(args.code_gen_folder, args.model, args.dataset, "inference", f"sample_{args.list_num}")
+    synthesize_filename = os.path.join(synthesize_folder, f"{args.model}_{args.dataset}{subtask_name}_synthesize_rules.txt")
+    inference_filename = os.path.join(inference_folder, f"{args.model}_{args.dataset}{subtask_name}_inference_rules.txt")
+
+    if not os.path.exists(synthesize_filename) or not os.path.exists(inference_filename):
+        raise NotImplementedError(f"Please run synthesize code and inference code first")
+
+    with open(synthesize_filename, 'r') as f:
+        synthesize_code = f.read()
+
+    with open(inference_filename, 'r') as f:
+        inference_code = f.read()
+    all_generated_code = synthesize_code + '\n' + inference_code
+    return all_generated_code
+
+
+if __name__ == '__main__':
+    if args.knowledge_type == 'synthesize':
+        syn_file_path = get_synthesize_file_path()
+        with open(syn_file_path, 'r') as f:
+            content = f.read()
+        contents = split_string_into_parts(content)
+        reward_calculation(contents)
+    elif args.knowledge_type == 'inference':
+        infer_file_path = get_inference_file_path()
+        with open(infer_file_path, 'r') as f:
+            content = f.read()
+        contents = split_string_into_parts(content)
+        reward_calculation(contents)
+    elif args.knowledge_type == 'all':
+        generated_code = get_synthesize_inference_code()
+        exec(generated_code, globals())
+        function_names = [line.split()[1].split('(')[0] for line in generated_code.split('\n') if line.startswith('def ')]
+        evaluation(generated_code, function_names)
+    else:
+        raise NotImplementedError(f"knowledge_type error")
+
+
+
+────────────────────────────────────────────────────────────────────────────────
+FILE: collect_files.py
+────────────────────────────────────────────────────────────────────────────────
+
+import os
+import json
+from pathlib import Path
+
+def collect_files(root_dir, output_file="files_list.txt"):
+    """
+    Collect all Python, JSON, and README files with their content and write to a text file.
+    
+    Args:
+        root_dir: Root directory to search
+        output_file: Output filename
+    """
+    python_files = []
+    json_files = []
+    readme_files = []
+    
+    # Walk through all directories
+    for dirpath, dirnames, filenames in os.walk(root_dir):
+        for filename in filenames:
+            filepath = os.path.join(dirpath, filename)
+            relative_path = os.path.relpath(filepath, root_dir)
+            
+            if filename.endswith('.py'):
+                python_files.append(relative_path)
+            elif filename.endswith('.json'):
+                json_files.append(relative_path)
+            elif filename.upper().startswith('README'):
+                readme_files.append(relative_path)
+    
+    # Sort all lists
+    python_files.sort()
+    json_files.sort()
+    readme_files.sort()
+    
+    # Helper function to read file content safely
+    def read_file_content(filepath):
+        try:
+            with open(filepath, 'r', encoding='utf-8') as f:
+                return f.read()
+        except Exception as e:
+            return f"[ERROR reading file: {str(e)}]"
+    
+    # Write to output file
+    with open(output_file, 'w', encoding='utf-8') as f:
+        f.write("=" * 80 + "\n")
+        f.write("PYTHON FILES (.py)\n")
+        f.write("=" * 80 + "\n\n")
+        for file in python_files:
+            filepath = os.path.join(root_dir, file)
+            f.write(f"\n{'─' * 80}\n")
+            f.write(f"FILE: {file}\n")
+            f.write(f"{'─' * 80}\n\n")
+            content = read_file_content(filepath)
+            f.write(content)
+            f.write("\n\n")
+        
+        f.write("\n" + "=" * 80 + "\n")
+        f.write("JSON FILES (.json)\n")
+        f.write("=" * 80 + "\n\n")
+        for file in json_files:
+            filepath = os.path.join(root_dir, file)
+            f.write(f"\n{'─' * 80}\n")
+            f.write(f"FILE: {file}\n")
+            f.write(f"{'─' * 80}\n\n")
+            content = read_file_content(filepath)
+            f.write(content)
+            f.write("\n\n")
+        
+        f.write("\n" + "=" * 80 + "\n")
+        f.write("README FILES\n")
+        f.write("=" * 80 + "\n\n")
+        for file in readme_files:
+            filepath = os.path.join(root_dir, file)
+            f.write(f"\n{'─' * 80}\n")
+            f.write(f"FILE: {file}\n")
+            f.write(f"{'─' * 80}\n\n")
+            content = read_file_content(filepath)
+            f.write(content)
+            f.write("\n\n")
+        
+        f.write("\n" + "=" * 80 + "\n")
+        f.write("SUMMARY\n")
+        f.write("=" * 80 + "\n")
+        f.write(f"Total Python files: {len(python_files)}\n")
+        f.write(f"Total JSON files: {len(json_files)}\n")
+        f.write(f"Total README files: {len(readme_files)}\n")
+        f.write(f"Grand Total: {len(python_files) + len(json_files) + len(readme_files)}\n")
+    
+    print(f"✓ File list written to: {output_file}")
+    print(f"  - Python files: {len(python_files)}")
+    print(f"  - JSON files: {len(json_files)}")
+    print(f"  - README files: {len(readme_files)}")
+
+if __name__ == "__main__":
+    # Get current directory or specify your workspace root
+    workspace_root = os.path.dirname(os.path.abspath(__file__))
+    collect_files(workspace_root, "files_list.txt")
+
+
+
+────────────────────────────────────────────────────────────────────────────────
+FILE: create_prompt.py
+────────────────────────────────────────────────────────────────────────────────
+
+import json
+import argparse
+import os
+
+
+def get_synthesize_task_prompt():
+    prompt_dict = {}
+    prompt_dict['bbbp_small'] = "Assumed you are an experienced chemist. Please come up with 20 rules that you think are very important to predict if a molecule is blood brain barrier permeable (BBBP). Each rule is either about the structure or property of molecules. Each rule starts with 'Calculate....' and don't explain, be short and within 5 words."
+    prompt_dict['bbbp_big'] = "Assumed you are an experienced chemist. Please come up with 30 rules that you think are very important to predict if a molecule is blood brain barrier permeable (BBBP). Each rule is either about the structure or property of molecules. Each rule starts with 'Calculate....' and don't explain, be short and within 20 words."
+    prompt_dict['clintox_small'] = "Assumed you are an experienced chemist. Please come up with 20 rules that you think are very important to predict if a molecule will be approved by the FDA or failed clinical trials for toxicity reasons.. Each rule is either about the structure or property of molecules. Each rule starts with 'Calculate....' and don't explain, be short and within 5 words."
+    prompt_dict['clintox_big'] = "Assumed you are an experienced chemist. Please come up with 30 rules that you think are very important to predict if a molecule will fail clinical trails due to toxicity reasons. Each rule is either about the structure or property of molecules. Each rule starts with 'Calculate....' and don't explain, be short and within 20 words."
+    prompt_dict['hiv_small'] = "Assumed you are an experienced chemist. Please come up with 20 rules that you think are very important to predict if a molecule can inhibit HIV replication. Each rule is either about the structure or property of molecules. Each rule starts with 'Calculate....' and don't explain, be short and within 5 words."
+    prompt_dict['hiv_big'] = "Assumed you are an experienced chemist. Please come up with 30 rules that you think are very important to predict if a molecule can inhibit HIV replication. Each rule is either about the structure or property of molecules. Each rule starts with 'Calculate....' and don't explain, be short and within 20 words."
+    prompt_dict['bace_small'] = "Assumed you are an experienced chemist. Please come up with 20 rules that you think are very important to predict if a molecule can inhibit human \u03b2-secretase 1(BACE-1). Each rule starts with 'Calculate....' and don't explain, be short and within 5 wrods."
+    prompt_dict['bace_big'] = "Assumed you are an experienced chemist. Please come up with 30 rules that you think are very important to predict if a molecule can inhibit HIV replication. Each rule is either about the structure or property of molecules. Each rule starts with 'Calculate....' and don't explain, be short and within 20 words."
+    prompt_dict['esol_small'] = "Assumed you are an experienced chemist. Please come up with 20 rules that you think are very important to predict the water solubility data(log solubility in mols per litre) for a molecule. Each rule starts with 'Calculate....' and don't explain, be short and within 5 words."
+    prompt_dict['esol_big'] = "Assumed you are an experienced chemist. Please come up with 30 rules that you think are very important to predict the water solubility data(log solubility in mols per litre) for a molecule. Each rule is either about the structure or property of molecules. Each rule starts with 'Calculate....' and don't explain, be short and within 20 words."
+    prompt_dict['lipophilicity_small'] = "Assumed you are an experienced chemist. Please come up with 20 rules that you think are very important to predict octanol/water distribution coefficient(logD at pH 7.4)for a molecule. Each rule starts with 'Calculate....' and don't explain, be short and within 5 words."
+    prompt_dict['lipophilicity_big'] = "Assumed you are an experienced chemist. Please come up with 30 rules that you think are very important to predict octanol/water distribution coefficient(logD at pH 7.4) for a molecule. Each rule is either about the structure or property of molecules. Each rule starts with 'Calculate....' and don't explain, be short and within 20 words."
+    prompt_dict['freesolv_small'] = "Assumed you are an experienced chemist. Please come up with 20 rules that you think are very important to predict hydration free energy of a molecule in water. Each rule starts with 'Calculate....' and don't explain, be short and within 5 wrods. "
+    prompt_dict['freesolv_big'] = "Assumed you are an experienced chemist. Please come up with 30 rules that you think are very important to predict hydration free energy of a molecule in water. Each rule is either about the structure or property of molecules. Each rule starts with 'Calculate....' and don't explain, be short and within 20 words."
+
+    tox21 = ['nr-ar', 'nr-ar-lbd', 'nr-ahr', 'nr-aromatase', 'nr-er', 'nr-er-lbd', 'nr-ppar-gamma',
+             'sr-are', 'sr-atad5', 'sr-hse', 'sr-mmp', 'sr-p53']
+    sider = ['hepatobiliary disorders', 'metabolism and nutrition disorders', 'product issues', 'eye disorders',
+             'investigations', 'musculoskeletal and connective tissue disorders', 'gastrointestinal disorders',
+             'social circumstances', 'immune system disorders', 'reproductive system and breast disorders',
+             'neoplasms benign, malignant and unspecified (incl cysts and polyps)',
+             'general disorders and administration site conditions', 'endocrine disorders',
+             'surgical and medical procedures', 'vascular disorders', 'blood and lymphatic system disorders',
+             'skin and subcutaneous tissue disorders', 'congenital, familial and genetic disorders',
+             'infections and infestations', 'respiratory, thoracic and mediastinal disorders', 'psychiatric disorders',
+             'renal and urinary disorders', 'pregnancy, puerperium and perinatal conditions',
+             'ear and labyrinth disorders', 'cardiac disorders', 'nervous system disorders',
+             'injury, poisoning and procedural complications']
+    
+    prompt_dict['tox21_small'] = {}
+    prompt_dict['tox21_big'] = {}
+    prompt_dict['sider_small'] = {}
+    prompt_dict['sider_big'] = {}
+
+    for item in tox21:
+        if item == 'nr-ar':
+            task_desc =  'toxicity activity of a molecule against the androgen receptor in the nuclear receptor (NR) signaling pathway'
+        elif item == 'nr-ar-lbd': 
+            task_desc = 'toxicity activity of a molecule against the androgen receptor ligand-binding domain in the nuclear receptor (NR) signaling pathway'
+        elif item == 'nr-ahr':
+            task_desc = 'toxicity activity of a molecule against the aryl hydrocarbon receptor in the nuclear receptor (NR) signaling pathway'
+        elif item == 'nr-aromatase':
+            task_desc = 'toxicity activity of a molecule against the aromatase in the nuclear receptor (NR) signaling pathway'
+        elif item == 'nr-er':
+            task_desc = 'toxicity activity of a molecule against the estrogen receptor in the nuclear receptor (NR) signaling pathway'
+        elif item == 'nr-er-lbd':
+            task_desc = 'toxicity activity of a molecule against the estrogen receptor ligand-binding domain in the nuclear receptor (NR) signaling pathway'
+        elif item == 'nr-ppar-gamma':
+            task_desc =  'toxicity activity of a molecule against the peroxisome proliferator activated receptor in the nuclear receptor (NR) signaling pathway'
+        elif item == 'sr-are':
+            task_desc =  'toxicity activity of a molecule against the nuclear factor (erythroid- derived 2)-like 2 antioxidant responsive element in the stress response (SR) signaling pathway'
+        elif item == 'sr-atad5':
+            task_desc =  'toxicity activity of a molecule against the genotoxicity indicated by ATAD5 in the stress response (SR) signaling pathway'
+        elif item == 'sr-hse':
+            task_desc =  'toxicity activity of a molecule against the heat shock factor response element in the stress response (SR) signaling pathway'
+        elif item == 'sr-mmp':
+            task_desc =  'toxicity activity of a molecule against the mitochondrial membrane potential in the stress response (SR) signaling pathway'
+        elif item == 'sr-p53':
+            task_desc =  'toxicity activity of a molecule against the DNA damage p53-pathway in the stress response (SR) signaling pathway'
+
+        tox21_prompt = ("Assumed you are an experienced chemist. Please come up with {k_rules} rules that you think are very important to predict {item}. Each rule is either about the structure or property of molecules. Each rule starts with 'Calculate....' and don't explain, be short and within {k_words} words.")
+        prompt_dict['tox21_small'][item] = tox21_prompt.format_map({'k_rules': '20', 'item': task_desc, 'k_words': '5'})
+        prompt_dict['tox21_big'][item] = tox21_prompt.format_map({'k_rules': '30', 'item': task_desc, 'k_words': '20'})
+
+
+    for item in sider:
+        
+        sider_prompt = ("Assumed you are an experienced chemist. Please come up with {k_rules} rules that you think are very important to predict {item}. Each rule is either about the structure or property of molecules. Each rule starts with 'Calculate....' and don't explain, be short and within {k_words} words.")
+        task_desc = "the toxicity activity of a molecule in causing " + item
+        prompt_dict['sider_small'][item] = sider_prompt.format_map({'k_rules': '20', 'item': task_desc, 'k_words': '5'})
+        prompt_dict['sider_big'][item] = sider_prompt.format_map({'k_rules': '30', 'item': task_desc, 'k_words': '20'})
+        
+    prompt_dict['mu_small'] = "Assume you are an experienced chemist. please come up with 20 rules that you think are very important to predict dipole moment (Mu) of a molecule. Each rule is either about the structure or property of molecules without access to 3D information. and should be short (no more than 15 words). Each rule needs to be very specific. please start with 'The list of rules are....'."
+    prompt_dict['alpha_small'] = "Assume you are an experienced chemist. please come up with 20 rules that you think are very important to predict Isotropic polarizability of a molecule. Each rule is either about the structure or property of molecules without access to 3D information. and should be short (no more than 15 words). Each rule needs to be very specific. please start with 'The list of rules are....'."
+    prompt_dict['R^2_small'] = "Assume you are an experienced chemist. please come up with 20 rules that you think are very important to predict electronic spatial extent (R2) of a molecule. Each rule is either about the structure or property of molecules without access to 3D information. and should be short (no more than 15 words). Each rule needs to be very specific. please start with 'The list of rules are....'."
+    prompt_dict["epsilon_HOMO_small"] = "Assume you are an experienced chemist. please come up with 20 rules that you think are very important to predict Highest occupied molecular orbital (HOMO) energy of a molecule. Each rule is either about the structure or property of molecules without access to 3D information. and should be short (no more than 15 words). Each rule needs to be very specific. please start with 'The list of rules are....'."
+    prompt_dict["epsilon_LUMO_small"] = "Assume you are an experienced chemist. please come up with 20 rules that you think are very important to predict Lowest Unoccupied Molecular Orbital (LUMO) energy of a molecule. Each rule is either about the structure or property of molecules without access to 3D information. and should be short (no more than 15 words). Each rule needs to be very specific. please start with 'The list of rules are....'."
+    prompt_dict["Delta_epsilon_small"] = "Assume you are an experienced chemist. please come up with 20 rules that you think are very important to predict HUMO-LUMO gap of a molecule. Each rule is either about the structure or property of molecules without access to 3D information. and should be short (no more than 15 words). Each rule needs to be very specific. please start with 'The list of rules are....'."
+    prompt_dict["ZPVE_small"] = "Assume you are an experienced chemist. please come up with 20 rules that you think are very important to predict Zero-Point Vibrational Energy (ZPVE) of a molecule. Each rule is either about the structure or property of molecules without access to 3D information. and should be short (no more than 15 words). Each rule needs to be very specific. please start with 'The list of rules are....'."
+    prompt_dict["U_0_small"] = "Assume you are an experienced chemist. please come up with 20 rules that you think are very important to predict U0 refers to the internal energy at absolute zero temperature (0 Kelvin) of a molecule. Each rule is either about the structure or property of molecules without access to 3D information. and should be short (no more than 15 words). Each rule needs to be very specific. please start with 'The list of rules are....'."
+    prompt_dict["U_small"] = "Assume you are an experienced chemist. please come up with 20 rules that you think are very important to predict U (the internal energy of a molecule at a specific temperature, specifically at 298.15 Kelvin (approximately room temperature) of a molecule. Each rule is either about the structure or property of molecules without access to 3D information. and should be short (no more than 15 words). Each rule needs to be very specific. please start with 'The list of rules are....'."
+    prompt_dict["H_small"] = "Assume you are an experienced chemist. please come up with 20 rules that you think are very important to predict H, the enthalpy of the molecule at a specific temperature, specifically 298.15 Kelvin (approximately room temperature) of a molecule. Each rule is either about the structure or property of molecules without access to 3D information. and should be short (no more than 15 words). Each rule needs to be very specific. please start with 'The list of rules are....'."
+    prompt_dict["G_small"] = "Assume you are an experienced chemist. please come up with 20 rules that you think are very important to predict G, Gibbs free energy of the molecule at a specific temperature, specifically 298.15 Kelvin (approximately room temperature) of a molecule. Each rule is either about the structure or property of molecules without access to 3D information. and should be short (no more than 15 words). Each rule needs to be very specific. please start with 'The list of rules are....'."
+    prompt_dict["c_v_small"] = "Assume you are an experienced chemist. please come up with 20 rules that you think are very important to predict Cv, the heat capacity at constant volume of a molecule. Each rule is either about the structure or property of molecules without access to 3D information. and should be short (no more than 15 words). Each rule needs to be very specific. please start with 'The list of rules are....'."
+
+    prompt_dict['mu_big'] = "Assume you are an experienced chemist. please come up with 50 rules that you think are very important to predict dipole moment (Mu) of a molecule. Each rule is either about the structure or property of molecules without access to 3D information. and should be short (no more than 15 words). Each rule needs to be very specific. please start with 'The list of rules are....'."
+    prompt_dict['alpha_big'] = "Assume you are an experienced chemist. please come up with 50 rules that you think are very important to predict Isotropic polarizability of a molecule. Each rule is either about the structure or property of molecules without access to 3D information. and should be short (no more than 15 words). Each rule needs to be very specific. please start with 'The list of rules are....'."
+    prompt_dict['R^2_big'] = "Assume you are an experienced chemist. please come up with 50 rules that you think are very important to predict electronic spatial extent (R2) of a molecule. Each rule is either about the structure or property of molecules without access to 3D information. and should be short (no more than 15 words). Each rule needs to be very specific. please start with 'The list of rules are....'."
+    prompt_dict["epsilon_HOMO_big"] = "Assume you are an experienced chemist. please come up with 50 rules that you think are very important to predict Highest occupied molecular orbital (HOMO) energy of a molecule. Each rule is either about the structure or property of molecules without access to 3D information. and should be short (no more than 15 words). Each rule needs to be very specific. please start with 'The list of rules are....'."
+    prompt_dict["epsilon_LUMO_big"] = "Assume you are an experienced chemist. please come up with 50 rules that you think are very important to predict Lowest Unoccupied Molecular Orbital (LUMO) energy of a molecule. Each rule is either about the structure or property of molecules without access to 3D information. and should be short (no more than 15 words). Each rule needs to be very specific. please start with 'The list of rules are....'."
+    prompt_dict["Delta_epsilon_big"] = "Assume you are an experienced chemist. please come up with 50 rules that you think are very important to predict HUMO-LUMO gap of a molecule. Each rule is either about the structure or property of molecules without access to 3D information. and should be short (no more than 15 words). Each rule needs to be very specific. please start with 'The list of rules are....'."
+    prompt_dict["ZPVE_big"] = "Assume you are an experienced chemist. please come up with 50 rules that you think are very important to predict Zero-Point Vibrational Energy (ZPVE) of a molecule. Each rule is either about the structure or property of molecules without access to 3D information. and should be short (no more than 15 words). Each rule needs to be very specific. please start with 'The list of rules are....'."
+    prompt_dict["U_0_big"] = "Assume you are an experienced chemist. please come up with 50 rules that you think are very important to predict U0 refers to the internal energy at absolute zero temperature (0 Kelvin) of a molecule. Each rule is either about the structure or property of molecules without access to 3D information. and should be short (no more than 15 words). Each rule needs to be very specific. please start with 'The list of rules are....'."
+    prompt_dict["U_big"] = "Assume you are an experienced chemist. please come up with 50 rules that you think are very important to predict U (the internal energy of a molecule at a specific temperature, specifically at 298.15 Kelvin (approximately room temperature) of a molecule. Each rule is either about the structure or property of molecules without access to 3D information. and should be short (no more than 15 words). Each rule needs to be very specific. please start with 'The list of rules are....'."
+    prompt_dict["H_big"] = "Assume you are an experienced chemist. please come up with 50 rules that you think are very important to predict H, the enthalpy of the molecule at a specific temperature, specifically 298.15 Kelvin (approximately room temperature) of a molecule. Each rule is either about the structure or property of molecules without access to 3D information. and should be short (no more than 15 words). Each rule needs to be very specific. please start with 'The list of rules are....'."
+    prompt_dict["G_big"] = "Assume you are an experienced chemist. please come up with 50 rules that you think are very important to predict G, Gibbs free energy of the molecule at a specific temperature, specifically 298.15 Kelvin (approximately room temperature) of a molecule. Each rule is either about the structure or property of molecules without access to 3D information. and should be short (no more than 15 words). Each rule needs to be very specific. please start with 'The list of rules are....'."
+    prompt_dict["c_v_big"] = "Assume you are an experienced chemist. please come up with 50 rules that you think are very important to predict Cv, the heat capacity at constant volume of a molecule. Each rule is either about the structure or property of molecules without access to 3D information. and should be short (no more than 15 words). Each rule needs to be very specific. please start with 'The list of rules are....'."
+    
+    return prompt_dict
+
+
+def get_inference_task_prompt():
+    prompt_dict = {}
+
+    prompt_dict['bbbp'] = 'Assume you are a very experienced Chemist. In the following data, with label 1, it means the smiles string is BBBP. With label 0, it means the smiles string is not BBBP. Please infer step-by-step to come up with 3 rules that directly relate the properties/structures of a molecule to predict if it can be BBBP.'
+    prompt_dict['clintox'] = 'Assume you are a very experienced Chemist. In the following data, with label 1, it means the molecule is approved by FDA, With label 0, it means the molecule failed clinical trails for toxicity reasons. Please infer step-by-step to come up with 3 rules that directly relate the properties/structures of a molecule to predict if it can be approved by FDA.' 
+    prompt_dict['hiv'] = 'Assume you are a very experienced Chemist. In the following data, with label 1, it means the molecule can inhibit HIV replication, With label 0, it means the molecule cannot inhibit HIV replication. Please infer step-by-step to come up with 3 rules that directly relate the properties/structures of a molecule to predict if it can be inhibit HIV replication.'
+    prompt_dict['bace'] = 'Assume you are a very experienced Chemist. In the following data, with label 1, it means the molecule can inhibit human β-secretase 1(BACE-1), With label 0, it means the molecule cannot inhibit human β-secretase 1(BACE-1). Please infer step-by-step to come up with 3 rules that directly relate the properties/structures of a molecule to predict if it can be inhibit human β-secretase 1(BACE-1).'
+    prompt_dict['esol'] = 'Assume you are a very experienced chemist. The following data includes molecules and their corresponding value (the water solubility data/ ESOL value (log solubility in mols per litre). Please infer step-by-step to come up with 3 rules that directly relate the properties/structures of a molecule to predict molecules ESOL value.'
+    prompt_dict['lipophilicity'] = 'Assume you are a very experienced chemist. The following data includes molecules and their corresponding value (octanol/water distribution coefficient (logD at pH 7.4)). Please infer step-by-step to come up with 3 rules that directly relate the properties/structures of a molecule to predict molecules lipophilicity.'
+    prompt_dict['freesolv'] = 'Assume you are a very experienced chemist. The following data includes molecules and their corresponding value (hydration free energy of a molecule in water). Please infer step-by-step to come up with 3 rules that directly relate the properties/structures of a molecule to predict molecules hydration free energy in water.'
+
+    tox21 = ['nr-ar', 'nr-ar-lbd', 'nr-ahr', 'nr-aromatase', 'nr-er', 'nr-er-lbd', 'nr-ppar-gamma',
+             'sr-are', 'sr-atad5', 'sr-hse', 'sr-mmp', 'sr-p53']
+    sider = ['hepatobiliary disorders', 'metabolism and nutrition disorders', 'product issues', 'eye disorders',
+             'investigations', 'musculoskeletal and connective tissue disorders', 'gastrointestinal disorders',
+             'social circumstances', 'immune system disorders', 'reproductive system and breast disorders',
+             'neoplasms benign, malignant and unspecified (incl cysts and polyps)',
+             'general disorders and administration site conditions', 'endocrine disorders',
+             'surgical and medical procedures', 'vascular disorders', 'blood and lymphatic system disorders',
+             'skin and subcutaneous tissue disorders', 'congenital, familial and genetic disorders',
+             'infections and infestations', 'respiratory, thoracic and mediastinal disorders', 'psychiatric disorders',
+             'renal and urinary disorders', 'pregnancy, puerperium and perinatal conditions',
+             'ear and labyrinth disorders', 'cardiac disorders', 'nervous system disorders',
+             'injury, poisoning and procedural complications']
+    prompt_dict['tox21'] = {}
+    prompt_dict['sider'] = {}
+
+    for item in tox21:
+        if item == 'nr-ar':
+            task_desc =  'toxicity activity of a molecule against the androgen receptor in the nuclear receptor (NR) signaling pathway'
+        elif item == 'nr-ar-lbd': 
+            task_desc = 'toxicity activity of a molecule against the androgen receptor ligand-binding domain in the nuclear receptor (NR) signaling pathway'
+        elif item == 'nr-ahr':
+            task_desc = 'toxicity activity of a molecule against the aryl hydrocarbon receptor in the nuclear receptor (NR) signaling pathway'
+        elif item == 'nr-aromatase':
+            task_desc = 'toxicity activity of a molecule against the aromatase in the nuclear receptor (NR) signaling pathway'
+        elif item == 'nr-er':
+            task_desc = 'toxicity activity of a molecule against the estrogen receptor in the nuclear receptor (NR) signaling pathway'
+        elif item == 'nr-er-lbd':
+            task_desc = 'toxicity activity of a molecule against the estrogen receptor ligand-binding domain in the nuclear receptor (NR) signaling pathway'
+        elif item == 'nr-ppar-gamma':
+            task_desc =  'toxicity activity of a molecule against the peroxisome proliferator activated receptor in the nuclear receptor (NR) signaling pathway'
+        elif item == 'sr-are':
+            task_desc =  'toxicity activity of a molecule against the nuclear factor (erythroid- derived 2)-like 2 antioxidant responsive element in the stress response (SR) signaling pathway'
+        elif item == 'sr-atad5':
+            task_desc =  'toxicity activity of a molecule against the genotoxicity indicated by ATAD5 in the stress response (SR) signaling pathway'
+        elif item == 'sr-hse':
+            task_desc =  'toxicity activity of a molecule against the heat shock factor response element in the stress response (SR) signaling pathway'
+        elif item == 'sr-mmp':
+            task_desc =  'toxicity activity of a molecule against the mitochondrial membrane potential in the stress response (SR) signaling pathway'
+        elif item == 'sr-p53':
+            task_desc =  'toxicity activity of a molecule against the DNA damage p53-pathway in the stress response (SR) signaling pathway'
+        
+        tox21_prompt = "Assume you are a very experienced Chemist. In the following data, with label 1, it means the smiles string is related to {}. With label 0, it means the smiles string is not. Please infer step-by-step to come up with 3 rules that directly relate the properties/structures of a molecule to predict whether it is can cause adverse effect."
+        prompt_dict['tox21'][item] = tox21_prompt.format(task_desc)
+
+    for item in sider:
+        sider_prompt = "Assume you are a very experienced Chemist. In the following data, with label 1, it means the smiles string is related to {}. With label 0, it means the smiles string is not. Please infer step-by-step to come up with 3 rules that directly relate the properties/structures of a molecule to predict whether it is can cause adverse effect."
+        task_desc = "the side-effect activity of a molecule related to " + item
+        prompt_dict['sider'][item] = sider_prompt.format(task_desc)
+
+    prompt_dict['mu'] = "Assume you are an experienced chemist. The following data include molecules and their corresponding Mu value. Please infer step-by-step to come up with 3 rules that directly relate the properties/structures of a molecule to predict the Mu value."
+    prompt_dict['alpha'] = "Assume you are an experienced chemist. The following data include molecules and their corresponding alpha value. Please infer step-by-step to come up with 3 rules that directly relate the properties/structures of a molecule to predict the alpha value."
+    prompt_dict['R^2'] = "Assume you are an experienced chemist. The following data include molecules and their corresponding epsilon R^2 value. Please infer step-by-step to come up with 3 rules that directly relate the properties/structures of a molecule to predict the R^2 value."
+    prompt_dict["epsilon_HOMO"] = "Assume you are an experienced chemist. The following data include molecules and their corresponding HOMO value. Please infer step-by-step to come up with 3 rules that directly relate the properties/structures of a molecule to predict the epsilon HOMO value."
+    prompt_dict["epsilon_LUMO"] = "Assume you are an experienced chemist. The following data include molecules and their corresponding epsilon LUMO value. Please infer step-by-step to come up with 3 rules that directly relate the properties/structures of a molecule to predict the epsilon LUMO value."
+    prompt_dict["Delta_epsilon"] = "Assume you are an experienced chemist. The following data include molecules and their corresponding HOMO-LUMO gap value. Please infer step-by-step to come up with 3 rules that directly relate the properties/structures of a molecule to predict the HOMO-LUMO gap value."
+    prompt_dict["ZPVE"] = "Assume you are an experienced chemist. The following data include molecules and their corresponding ZPVE value. Please infer step-by-step to come up with 3 rules that directly relate the properties/structures of a molecule to predict the ZPVE value."
+    prompt_dict["U_0"] = "Assume you are an experienced chemist. The following data include molecules and their corresponding U_0 value. Please infer step-by-step to come up with 3 rules that directly relate the properties/structures of a molecule to predict the U_0 value."
+    prompt_dict["U"] = "Assume you are an experienced chemist. The following data include molecules and their corresponding U value. Please infer step-by-step to come up with 3 rules that directly relate the properties/structures of a molecule to predict the U value."
+    prompt_dict["H"] = "Assume you are an experienced chemist. The following data include molecules and their corresponding H value. Please infer step-by-step to come up with 3 rules that directly relate the properties/structures of a molecule to predict the H value."
+    prompt_dict["G"] = "Assume you are an experienced chemist. The following data include molecules and their corresponding G value. Please infer step-by-step to come up with 3 rules that directly relate the properties/structures of a molecule to predict the G value."
+    prompt_dict["c_v"] = "Assume you are an experienced chemist. The following data include molecules and their corresponding Cv value. Please infer step-by-step to come up with 3 rules that directly relate the properties/structures of a molecule to predict the Cv value."
+
+    return prompt_dict
+
+
+def main():
+    if args.task == 'synthesize':
+        prompt_dict = get_synthesize_task_prompt()
+    elif args.task == 'inference':
+        prompt_dict = get_inference_task_prompt()
+    else:
+        raise NotImplementedError(f"""No implementation for task {args.task}.""")
+    
+    if not os.path.exists(args.output_folder):
+        os.makedirs(args.output_folder)
+    output_filename = os.path.join(args.output_folder, f'{args.task}_prompt.json')
+    with open(output_filename, 'w') as f:
+        json.dump(prompt_dict, f, indent=2)
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--task', type=str, default='synthesize', help='synthesize/inference')
+    parser.add_argument('--output_folder', type=str, default='prompt_file', help='prompt json file output folder')
+    args = parser.parse_args()
+    main()
+
+
+────────────────────────────────────────────────────────────────────────────────
+FILE: eval.py
+────────────────────────────────────────────────────────────────────────────────
+
+import numpy as np
+import argparse
+import math
+from math import sqrt
+import pandas as pd
+import os
+import json
+import warnings
+
+from rdkit import Chem, rdBase
+from rdkit.Chem import rdMolDescriptors
+from rdkit.Chem import Descriptors, Crippen, Lipinski, MolSurf, Fragments
+from rdkit.Chem.rdMolDescriptors import CalcNumAliphaticCarbocycles, CalcNumAromaticCarbocycles
+from mordred import Weight, WienerIndex, RotatableBond, EccentricConnectivityIndex
+from rdkit.Chem import rdchem
+from rdkit.Chem import rdmolops
+from rdkit.Chem import AllChem
+import rdkit
+
+from sklearn.preprocessing import StandardScaler
+from sklearn.ensemble import RandomForestClassifier, RandomForestRegressor
+from sklearn.metrics import mean_squared_error
+from sklearn.metrics import roc_auc_score, mean_absolute_error
+
+parser = argparse.ArgumentParser()
+parser.add_argument('--dataset', type=str, default='bbbp', help='dataset name in lower case')
+parser.add_argument('--subtask', type=str, default='', help='subtask of tox21/sider/qm9 dataset')
+parser.add_argument('--model', type=str, default='galactica-6.7b', help='LLM model')
+parser.add_argument('--knowledge_type', type=str, default='synthesize', help='synthesize/inference/all')
+parser.add_argument('--num_samples', type=int, default=50, help='number of sample lists (30/50) for inference')
+parser.add_argument('--output_dir', type=str, default='eval_result', help='output folder')
+parser.add_argument('--code_gen_folder', type=str, default='eval_code_generation_repo', help='Loading code from this folder')
+args = parser.parse_args()
+
+
+# load csv datasets from a directory
+def load_data(which='train'):
+    dataset_folder = os.path.join('scaffold_datasets', args.dataset)
+    if args.subtask == "":
+        file_name = args.dataset + '_' + which + '.csv'
+    else:
+        file_name = args.subtask + '_' + which + '.csv'
+    file_path = os.path.join(dataset_folder, file_name)
+    df = pd.read_csv(file_path)
+
+    if args.dataset == 'bbbp':
+        y = df['p_np'].tolist()
+    elif args.dataset == 'clintox':
+        y = df['CT_TOX'].tolist()
+    elif args.dataset == 'hiv':
+        y = df['HIV_active'].tolist()
+    elif args.dataset == 'bace':
+        y = df['Class'].tolist()
+    elif args.dataset == 'lipophilicity':
+        y = df['exp'].tolist()
+    elif args.dataset == 'esol':
+        y = df['ESOL predicted log solubility in mols per litre'].tolist()
+    elif args.dataset == 'freesolv':
+        y = df['calc'].tolist()
+    elif args.dataset in ['tox21', 'sider', 'qm9']:
+        y = df[args.subtask].tolist()
+    else:
+        raise NotImplementedError(f"Load Dataset Error")
+
+    if args.dataset != 'bace':
+        smiles_list = df['smiles'].tolist()
+    else:
+        smiles_list = df['mol'].tolist()
+    return smiles_list, y
+
+
+def get_function_code(generated_code, function_name):
+    lines = generated_code.split('\n')
+    start = -1
+    for i in range(len(lines)):
+        if lines[i].strip().startswith('def ' + function_name):
+            start = i
+            break
+    if start == -1:
+        return None  # Function not found
+    end = start + 1
+    while end < len(lines) and lines[end].startswith(' '):  # Continue until we reach a line not indented
+        end += 1
+    return '\n'.join(lines[start:end])
+
+
+def exec_code(generated_code, smiles_list, valid_function_names):
+    smiles_feat = []
+
+    for i, smiles in enumerate(smiles_list):
+        mol = Chem.MolFromSmiles(smiles)
+        features = []
+        for function_name in valid_function_names:  # Loop over the valid function names
+            try:
+                feature = globals()[function_name](mol)
+                if feature is not None and isinstance(feature, (int, float)):
+                    features.append(feature)
+                else:
+                    features.append(np.nan)
+            except Exception as e:
+                print(f"Unexpected error in function {function_name}: {str(e)}")
+                features.append(np.nan)
+        smiles_feat.append(features)
+
+    return smiles_feat
+
+
+def dropna(X):
+    X = pd.DataFrame(X)
+    X = X.dropna(axis=1)
+    X = X.values.tolist()
+    return X
+
+
+def evaluation(generated_code, valid_function_names):
+    smiles_list, y_train = load_data('train')
+    X_train = exec_code(generated_code, smiles_list, valid_function_names)
+
+    smiles_list, y_valid = load_data('valid')
+    X_valid = exec_code(generated_code, smiles_list, valid_function_names)
+
+    smiles_list, y_test = load_data('test')
+    X_test = exec_code(generated_code, smiles_list, valid_function_names)
+    seeds = [0, 1, 2, 3, 4]
+
+    if args.subtask != '':
+        subtask_name = '_' + args.subtask
+    else:
+        subtask_name = ''
+
+    if args.knowledge_type in ['inference', 'all']:
+        subfolder = f"sample_{args.num_samples}"
+    else:
+        subfolder = ''
+    result_folder = os.path.join(args.output_dir, args.model, args.dataset, args.knowledge_type, subfolder)
+    if not os.path.exists(result_folder):
+        os.makedirs(result_folder)
+
+    X_train = dropna(X_train)
+    X_valid = dropna(X_valid)
+    X_test = dropna(X_test)
+
+    if args.dataset in ['bbbp', 'clintox', 'hiv', 'bace', 'tox21', 'sider']:
+
+        average_roc_auc_test = []
+        average_roc_auc_valid = []
+
+        # Normalize scaler
+        scaler = StandardScaler()
+        X_valid = [sublist[:len(X_train[0])] for sublist in X_valid]
+        X_test = [sublist[:len(X_train[0])] for sublist in X_test]
+
+        X_train = scaler.fit_transform(X_train)
+        X_valid = scaler.transform(X_valid)
+        X_test = scaler.transform(X_test)
+
+        for seed in seeds:
+            # random forest
+            with open('llm4sd_models.json', 'r') as model_parms:
+                best_models = json.load(model_parms)
+            if args.dataset in ['sider', 'tox21']:
+                best_params = best_models[args.dataset][args.subtask]
+            else:
+                best_params = best_models[args.dataset]
+
+            best_params['random_state'] = seed
+            clf = RandomForestClassifier(**best_params)
+            clf.fit(X_train, y_train)
+            y_train_proba = clf.predict_proba(X_train)[:, 1]
+            y_valid_proba = clf.predict_proba(X_valid)[:, 1]
+            y_test_proba = clf.predict_proba(X_test)[:, 1]
+
+            average_roc_auc_test.append(roc_auc_score(y_test, y_test_proba))
+            average_roc_auc_valid.append(roc_auc_score(y_valid, y_valid_proba))
+        print('=================================================')
+        print(f"Dataset: {args.dataset}, Sub Task: {args.subtask}, Knowledge Type: {args.knowledge_type}, Sample_number: {args.num_samples}")
+        print(f"Average test ROC-AUC: {np.mean(average_roc_auc_test)}")
+        print(f"Average valid ROC-AUC: {np.mean(average_roc_auc_valid)}")
+
+        # standard deviation
+        print(f"Standard deviation of test ROC-AUC: {np.std(average_roc_auc_test)}")
+        print(f"Standard deviation of valid ROC-AUC: {np.std(average_roc_auc_valid)}")
+        print('===================================================')
+
+        # store the results
+        file_name = f'{args.model}_{args.dataset}{subtask_name}_{args.knowledge_type}_rules_test_roc_auc.txt'
+        file_path = os.path.join(result_folder, file_name)
+        with open(file_path, 'w') as f:
+            for item in average_roc_auc_test:
+                f.write("%s\n" % item)
+            f.write(f"\n\nAverage test ROC-AUC: {np.mean(average_roc_auc_test)} \n")
+            f.write(f"Standard deviation of test ROC-AUC: {np.std(average_roc_auc_test)}")
+    elif args.dataset in ['esol', 'lipophilicity', 'freesolv']:
+        rmse_test_list = []
+        rmse_valid_list = []
+        for seed in seeds:
+            with open('llm4sd_models.json', 'r') as model_parms:
+                best_models = json.load(model_parms)
+            best_params = best_models[args.dataset]
+            best_params['random_state'] = seed
+            clf = RandomForestRegressor(**best_params)
+
+            clf.fit(X_train, y_train)
+            y_valid_pred = clf.predict(X_valid)
+            y_test_pred = clf.predict(X_test)
+            # Compute the RMSE
+            rmse_test = sqrt(mean_squared_error(y_test, y_test_pred))
+            rmse_valid = sqrt(mean_squared_error(y_valid, y_valid_pred))
+            rmse_test_list.append(rmse_test)
+            rmse_valid_list.append(rmse_valid)
+
+        print(f"Average test RMSE: {np.mean(rmse_test_list)}")
+        print(f"Average valid RMSE: {np.mean(rmse_valid_list)}")
+
+        # standard deviation
+        print(f"Standard deviation of test RMSE: {np.std(rmse_test_list)}")
+        print(f"Standard deviation of valid RMSE: {np.std(rmse_valid_list)}")
+
+        # store the results
+        file_name = f'{args.model}_{args.dataset}_{args.knowledge_type}_rules_test_rmse.txt'
+        file_path = os.path.join(result_folder, file_name)
+        with open(file_path, 'w') as f:
+            for item in rmse_test_list:
+                f.write("%s\n" % item)
+            f.write(f"\n\nAverage test RMSE: {np.mean(rmse_test_list)} \n")
+            f.write(f"Standard deviation of test RMSE: {np.std(rmse_test_list)}")
+    elif args.dataset == 'qm9':
+        mae_test_list = []
+        mae_valid_list = []
+        scaler = StandardScaler()
+
+        np.nan_to_num(X_train, nan=0, posinf=0, neginf=0)
+        np.nan_to_num(X_valid, nan=0, posinf=0, neginf=0)
+        np.nan_to_num(X_test, nan=0, posinf=0, neginf=0)
+
+        X_train = scaler.fit_transform(X_train)
+        X_valid = scaler.transform(X_valid)
+        X_test = scaler.transform(X_test)
+
+        for seed in seeds:
+            # Normalize scaler
+            clf = RandomForestRegressor(random_state=seed)
+
+            clf.fit(X_train, y_train)
+            y_valid_pred = clf.predict(X_valid)
+            y_test_pred = clf.predict(X_test)
+
+            # Compute the MAE
+            mae_test = mean_absolute_error(y_test, y_test_pred)
+            mae_valid = mean_absolute_error(y_valid, y_valid_pred)
+            mae_test_list.append(mae_test)
+            mae_valid_list.append(mae_valid)
+        print(f"Average test MAE: {np.mean(mae_test_list)}")
+        print(f"Average valid MAE: {np.mean(mae_valid_list)}")
+
+        # standard deviation
+        print(f"Standard deviation of test MAE: {np.std(mae_test_list)}")
+        print(f"Standard deviation of valid MAE: {np.std(mae_valid_list)}")
+        # store the results
+        file_name = f'{args.model}_{args.subtask}_{args.knowledge_type}_rules_test_mae.txt'
+        file_path = os.path.join(result_folder, file_name)
+        with open(file_path, 'w') as f:
+            for item in mae_test_list:
+                f.write("%s\n" % item)
+            f.write(f"\n\nAverage test MAE: {np.mean(mae_test_list)} \n")
+            f.write(f"Standard deviation of test MAE: {np.std(mae_test_list)}")
+
+
+def split_string_into_parts(s, max_lines_per_part=10):
+    lines = s.splitlines()
+    num_parts = math.ceil(len(lines) / max_lines_per_part)
+    split_points = [len(lines) * i // num_parts for i in range(num_parts + 1)]
+    return ['\n'.join(lines[split_points[i]:split_points[i + 1]]) for i in range(num_parts)]
+
+
+if __name__ == '__main__':
+    warnings.filterwarnings("ignore")
+    dataset = args.dataset
+    model = args.model
+
+    if args.subtask != '':
+        if args.dataset in ['tox21', 'sider']:
+            subtask_name = f'{args.dataset}_{args.subtask}'
+        elif args.dataset == 'qm9' and args.num_samples == 50:
+            subtask_name = args.subtask
+        else:
+            raise NotImplementedError(f"Folder Name error")
+    else:
+        subtask_name = args.dataset
+
+    file_folder = os.path.join(args.code_gen_folder, args.model, args.dataset)
+    synthesize_folder = os.path.join(file_folder, 'synthesize')
+    synthesize_file_name = f'{args.model}_{subtask_name}_pk_rules.txt'
+    synthesize_file_path = os.path.join(synthesize_folder, synthesize_file_name)
+
+    if args.knowledge_type != 'synthesize' and args.num_samples not in [30, 50]:
+        raise NotImplementedError(f"num_samples should be 30 or 50")
+
+    inference_folder = os.path.join(file_folder, 'inference', f"sample_{args.num_samples}")
+    inference_file_name = f'{args.model}_{subtask_name}_dk_rules.txt'
+    inference_file_path = os.path.join(inference_folder, inference_file_name)
+
+    if args.knowledge_type == 'synthesize':
+        with open(synthesize_file_path, 'r') as f:
+            generated_code = f.read()
+    elif args.knowledge_type == 'inference':
+        with open(inference_file_path, 'r') as f:
+            generated_code = f.read()
+    elif args.knowledge_type == 'all':
+        with open(synthesize_file_path, 'r') as f:
+            synthesize_code = f.read()
+        with open(inference_file_path, 'r') as f:
+            inference_code = f.read()
+        generated_code = synthesize_code + '\n' + inference_code  # combine synthesize_code and inference_code
+    else:
+        raise NotImplementedError(f"Knowledge_type is wrong.(synthesize/inference/all)")
+
+    exec(generated_code, globals())
+    function_names = [line.split()[1].split('(')[0] for line in generated_code.split('\n') if line.startswith('def ')]
+    evaluation(generated_code, function_names)
+    
+
+
+────────────────────────────────────────────────────────────────────────────────
+FILE: inference.py
+────────────────────────────────────────────────────────────────────────────────
+
+import pandas as pd
+import argparse
+import random
+import copy
+from transformers import AutoModelForCausalLM, AutoTokenizer, GenerationConfig, BitsAndBytesConfig
+from transformers import LlamaTokenizer, LlamaForCausalLM
+import transformers
+import torch
+import os
+import json
+from tqdm import tqdm
+
+
+def load_dataset(dataset_name):
+    df = pd.read_csv(dataset_name)
+    df_str = df.iloc[:].to_string(index=False, header=False)
+    df_str_list = df_str.split('\n')
+    df_str_list = [f.strip() for f in df_str_list]
+    return df_str_list
+
+
+def get_hf_tokenizer_pipeline(model, is_8bit=False):
+    """Return HF tokenizer for the model"""
+    model = model.lower()
+    if model == 'falcon-7b':
+        hf_model = "tiiuae/falcon-7b-instruct"
+    elif model == 'falcon-40b':
+        hf_model = "tiiuae/falcon-40b-instruct"
+        is_8bit = True
+    elif model == "galactica-6.7b":
+        hf_model = "GeorgiaTechResearchInstitute/galactica-6.7b-evol-instruct-70k"
+    elif model == "galactica-30b":
+        hf_model = "GeorgiaTechResearchInstitute/galactica-30b-evol-instruct-70k"
+        is_8bit = True
+    elif model == "chemllm-7b":
+        hf_model = "AI4Chem/ChemLLM-7B-Chat"
+    elif model == "chemdfm":
+        hf_model = "X-LANCE/ChemDFM-13B-v1.0"
+    else:
+        raise NotImplementedError(f"Cannot find Hugging Face tokenizer for model {model}.")
+    model_kwargs = {}
+    quantization_config = None
+    if is_8bit:
+        quantization_config = BitsAndBytesConfig(load_in_8bit=True, llm_int8_threshold=200.0,)
+    if model == "chemllm-7b":
+        pipeline = AutoModelForCausalLM.from_pretrained(hf_model, torch_dtype=torch.float16,
+                                                        device_map="auto", trust_remote_code=True)
+        tokenizer = AutoTokenizer.from_pretrained(hf_model,trust_remote_code=True)
+    elif model == "chemdfm":
+        tokenizer = LlamaTokenizer.from_pretrained(hf_model)
+        pipeline = LlamaForCausalLM.from_pretrained(hf_model, torch_dtype=torch.float16, device_map="auto")
+    else:
+        model_kwargs['quantization_config'] = quantization_config
+        tokenizer = AutoTokenizer.from_pretrained(hf_model, use_fast=False, padding_side="left", trust_remote_code=True)
+        pipeline = transformers.pipeline("text-generation", model=hf_model, tokenizer=tokenizer,
+                                         torch_dtype=torch.float16, trust_remote_code=True, use_fast=False,
+                                         device_map='auto', model_kwargs=model_kwargs)
+    return tokenizer, pipeline
+
+
+def get_inference_prompt():
+    prompt_file = os.path.join(args.prompt_folder, args.prompt_file)
+    with open(prompt_file, 'r') as f:
+        prompt_dict = json.load(f)
+    print(f'Extracting {args.dataset} {args.subtask} task(s) Inference prompt ....')
+    if args.dataset in list(prompt_dict.keys()) and not args.subtask:
+        prompt = prompt_dict[args.dataset]
+    elif args.subtask:
+        prompt = prompt_dict[args.dataset][args.subtask]
+    else:
+        raise NotImplementedError(f"""No data knowledge prompt for task {args.dataset} {args.subtask}.""")
+    return prompt
+
+
+def get_token_limit(model, for_response=False):
+    """Returns the token limitation of provided model"""
+    model = model.lower()
+    if for_response:  # For get response
+        if model in ['falcon-7b', 'falcon-40b', "galactica-6.7b", "galactica-30b", "chemdfm"]:
+            num_tokens_limit = 2048
+        elif model in ['chemllm-7b']:
+            num_tokens_limit = 4096
+    else:  # For split input list
+        if model in ['falcon-7b', 'falcon-40b', "galactica-6.7b", "galactica-30b", "chemdfm"]:
+            num_tokens_limit = round(2048*3/4)  # 1/4 part for the response, 512 tokens
+        elif model in ['chemllm-7b']:
+            num_tokens_limit = round(4096*3/4)
+        else:
+            raise NotImplementedError(f"""get_token_limit() is not implemented for model {model}.""")
+    return num_tokens_limit
+
+
+def get_system_prompt():
+    # prompt format depends on the LLM, you can add the system prompt here
+    model = args.model.lower()
+    if model in ['falcon-7b', 'falcon-40b']:
+        system_prompt = "{instruction}\n"
+    elif model in ["galactica-6.7b", "galactica-30b", "chemllm-7b"]:
+        system_prompt = ("Below is an instruction that describes a task. "
+                         "Write a response that appropriately completes the request.\n\n"
+                         "### Instruction:\n{instruction}\n\n### Response:\n")
+    elif model in ["chemdfm"]:
+        system_prompt = "Human: {instruction}\nAssistant:"
+    else:
+        raise NotImplementedError(f"""No system prompt setting for the model: {model} .""")
+    return system_prompt
+
+
+def split_smile_list(smile_content_list, dk_prompt, tokenizer, list_num):
+    """
+    Each list can be directly fed into the model
+    """
+    token_limitation = get_token_limit(args.model)  # Get input token limitation for current model
+    system_prompt = get_system_prompt()
+    all_smile_content = dk_prompt + '\n'+'\n'.join(smile_content_list)
+    formatted_all_smile = system_prompt.format_map({'instruction': all_smile_content})
+    token_num_all_smile = len(tokenizer.tokenize(formatted_all_smile))
+    if token_num_all_smile > token_limitation:  # Need to do split
+        list_of_smile_label_lists = []
+        for _ in tqdm(range(list_num)):  # Generate request number of sub lists
+            current_list = []
+            cp_smile_content_list = copy.deepcopy(smile_content_list)
+            current_prompt = system_prompt.format_map({'instruction': dk_prompt})  # only inference prompt, without smile&label
+            current_prompt_len = len(tokenizer.tokenize(current_prompt))
+            while current_prompt_len <= token_limitation:
+                if cp_smile_content_list:
+                    smile_label = random.choice(cp_smile_content_list)  # Randomly select an element
+                    smile_prompt = dk_prompt + '\n' + '\n'.join(current_list) + '\n' + smile_label
+                    smile_input_prompt = system_prompt.format_map({'instruction': smile_prompt})
+                    current_prompt_len = len(tokenizer.tokenize(smile_input_prompt))
+                    if current_prompt_len > token_limitation:
+                        cp_smile_content_list.remove(smile_label)  # Maybe this smile string is too long, remove it and try to add another shorter one
+                    else:
+                        current_list.append(smile_label)
+                        cp_smile_content_list.remove(smile_label)  # no duplicated smile string in one sub-list
+                else:
+                    break
+
+            list_of_smile_label_lists.append(current_list)
+    else:
+        list_of_smile_label_lists = [[sc + '\n' for sc in smile_content_list]]
+    return list_of_smile_label_lists
+
+
+def get_model_response(model, list_of_smile_label_lists, pipeline, dk_prompt, tokenizer):
+    input_list = [dk_prompt + '\n' + '\n'.join(s) for s in list_of_smile_label_lists]
+    system_prompt = get_system_prompt()
+    response_list = []
+    if model.lower() in ['falcon-7b', 'falcon-40b', "galactica-6.7b", "galactica-30b", "chemllm-7b", "chemdfm"]:
+        for smile_label in input_list:
+            smile_prompt = system_prompt.format_map({'instruction': smile_label.strip()})
+            len_smile_prompt = len(tokenizer.tokenize(smile_prompt))
+            print(smile_prompt)
+            max_new_token = get_token_limit(model, for_response=True) - len_smile_prompt
+            if model in ['chemllm-7b']:
+                inputs = tokenizer(smile_prompt, return_tensors="pt").to("cuda")
+                generation_config = GenerationConfig(
+                                    do_sample=True,
+                                    top_k=1,
+                                    temperature=float(0.5),
+                                    max_new_tokens=max_new_token,
+                                    repetition_penalty=float(1.2),
+                                    pad_token_id=tokenizer.eos_token_id
+                                    )
+                outputs = pipeline.generate(**inputs, generation_config=generation_config)
+                generated_text = tokenizer.decode(outputs[0], skip_special_tokens=True)
+            elif model in ["chemdfm"]:
+                inputs = tokenizer(smile_prompt, return_tensors="pt").to("cuda")
+                generation_config = GenerationConfig(
+                                    do_sample=True,
+                                    top_k=20,
+                                    top_p=0.9,
+                                    temperature=0.9,
+                                    max_new_tokens=max_new_token,
+                                    repetition_penalty=1.05,
+                                    pad_token_id=tokenizer.eos_token_id
+                                    )
+                outputs = pipeline.generate(**inputs, generation_config=generation_config)
+                generated_text = tokenizer.batch_decode(outputs, skip_special_tokens=True)[0][len(smile_prompt):]
+            else:
+                text_generator = pipeline(
+                    smile_prompt,
+                    min_new_tokens=0,
+                    max_new_tokens=max_new_token,
+                    do_sample=False,
+                    num_beams=3,  # beam search
+                    temperature=float(0.5),  # randomness/diversity
+                    repetition_penalty=float(1.2),
+                    renormalize_logits=True
+                )
+                generated_text = text_generator[0]['generated_text']
+            if model in ["galactica-6.7b", "galactica-30b", "chemllm-7b"]:
+                generated_text = generated_text.split('### Response:\n')[1]
+            elif model in ['falcon-7b', 'falcon-40b', 'chemdfm']:
+                pass
+            print(generated_text)
+            response_list.append(generated_text)
+
+    else:
+        raise NotImplementedError(f"""get_model_response() is not implemented for model {model}.""")
+    return response_list
+
+
+def main():
+    if args.dataset in ["alpha", "c_v", "Delta_epsilon", "epsilon_HOMO",
+                        "epsilon_LUMO", "G", "H", "mu", "R^2", "U_0", "U", "ZPVE"]:
+        file_folder = os.path.join(args.input_folder, 'qm9')
+    else:
+        file_folder = os.path.join(args.input_folder, args.dataset)
+    if args.subtask == "":
+        train_file_name = args.dataset + '_train.csv'
+    else:
+        train_file_name = args.subtask + '_train.csv'
+    train_file_path = os.path.join(file_folder, train_file_name)
+    smile_label_list = load_dataset(train_file_path)
+
+    tokenizer, pipeline = get_hf_tokenizer_pipeline(args.model)
+    dk_prompt = get_inference_prompt()
+
+    list_of_smile_label_lists = split_smile_list(smile_label_list, dk_prompt, tokenizer, args.list_num)
+    print(f'Split into {len(list_of_smile_label_lists)} lists')
+
+    output_file_folder = os.path.join(args.output_folder, args.model, args.dataset)
+    if args.subtask:
+        output_file_name = f"{args.model}_{args.dataset}_{args.subtask}_dk_response_sample_{args.list_num}.txt"
+    else:
+        if args.dataset in ["alpha", "c_v", "Delta_epsilon", "epsilon_HOMO",
+                            "epsilon_LUMO", "G", "H", "mu", "R^2", "U_0", "U", "ZPVE"]:
+            output_file_name = f"{args.model}_qm9_{args.dataset}_dk_response_sample_{args.list_num}.txt"
+            output_file_folder = os.path.join(args.output_folder, args.model, 'qm9')
+        else:
+            output_file_name = f"{args.model}_{args.dataset}_dk_response_sample_{args.list_num}.txt"
+    if not os.path.exists(output_file_folder):
+        os.makedirs(output_file_folder)
+    output_file = os.path.join(output_file_folder, output_file_name)
+
+    print(f'Start getting response from model {args.model}....')
+    response_list = get_model_response(args.model, list_of_smile_label_lists, pipeline, dk_prompt, tokenizer)
+    with open(output_file, 'w') as f:
+        for response in response_list:
+            f.write(response)
+            f.write("\n\n================================\n\n")
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--prompt_folder', type=str, default='prompt_file', help='Prompt file folder')
+    parser.add_argument('--prompt_file', type=str, default='inference_prompt.json', help='Inference prompt json file')
+    parser.add_argument('--input_folder', type=str, default='scaffold_datasets', help="load training dataset")
+    parser.add_argument('--output_folder', type=str, default='inference_model_response')
+    parser.add_argument('--dataset', type=str, default='bbbp', help='dataset name')
+    parser.add_argument('--subtask', type=str, default='', help='subtask of tox21/sider dataset')
+    parser.add_argument('--list_num', type=int, default=30, help='number of lists for model inference')
+    parser.add_argument('--model', type=str, default="galactica-6.7b", help='model for data knowledge')
+    args = parser.parse_args()
+
+    main()
+
+
+
+────────────────────────────────────────────────────────────────────────────────
+FILE: summarize_rules.py
+────────────────────────────────────────────────────────────────────────────────
+
+import time
+import openai
+import tiktoken
+import os
+import argparse
+
+
+def query(message, api_key, model="gpt-4-turbo"):
+    openai.api_key = api_key
+    while True:
+        try:
+            response = openai.ChatCompletion.create(
+                model=model,
+                messages=[{"role": "user", "content": message}],
+                request_timeout=180,
+            )
+            result = response["choices"][0]["message"]["content"].strip()
+            return result
+        except Exception as e:
+            print(e)
+            time.sleep(10)
+            continue
+
+
+def num_tokens_from_message(path_string, model='gpt-4-turbo'):
+    """Returns the number of tokens used by a list of messages."""
+    messages = [{"role": "user", "content": path_string}]
+    try:
+        encoding = tiktoken.encoding_for_model(model)
+    except KeyError:
+        print("Warning: model not found. Using cl100k_base encoding.")
+        encoding = tiktoken.get_encoding("cl100k_base")
+    if "gpt-3.5" in model:
+        tokens_per_message = 4  # every message follows <|start|>{role/name}\n{content}<|end|>\n
+    elif "gpt-4" in model:
+        tokens_per_message = 3  # every reply is primed with <|start|>assistant<|message|>
+    else:
+        raise NotImplementedError(f"num_tokens_from_messages() is not implemented for model {model}.")
+    num_tokens = 0
+    for message in messages:
+        num_tokens += tokens_per_message
+        for key, value in message.items():
+            num_tokens += len(encoding.encode(value))
+    num_tokens += 3  
+    return num_tokens
+
+
+def get_token_limit(model='gpt-4-turbo'):
+    """Returns the token limitation of provided model"""
+    if model in ['gpt-4', 'gpt-4-0613']:
+        num_tokens_limit = 8192 -1500 # 1500 for response
+    elif model in ['gpt-3.5-turbo-16k', 'gpt-3.5-turbo-16k-0613']:
+        num_tokens_limit = 16384 -1500
+    elif model in ['gpt-3.5-turbo', 'gpt-3.5-turbo-0613', 'text-davinci-003', 'text-davinci-002']:
+        num_tokens_limit = 4096 -1500
+    elif model == "gpt-4-turbo":
+        num_tokens_limit = 128000 -1500
+    else:
+        raise NotImplementedError(f"""get_token_limit() is not implemented for model {model}.""")
+    return num_tokens_limit
+
+
+def split_rules_list(rule_list, token_limit, model='gpt-4-turbo'):
+    """
+    Split the rule list into several lists, each list can be fed into the model.
+    """
+    output_list = []
+    current_list = []
+    current_token_count = 4
+
+    for rule in rule_list:
+        rule += '\n'
+        rule_token_count = num_tokens_from_message(rule, model) - 4
+        if current_token_count + rule_token_count > token_limit:
+            output_list.append(current_list)
+            current_list = [rule]  # Start a new list.
+            current_token_count = rule_token_count + 4
+        else:  # The new path fits into the current list without exceeding the limit
+            current_list.append(rule)  # Just add it there.
+            current_token_count += rule_token_count
+    # Add the last list of tokens, if it's non-empty.
+    if current_list:  # The last list not exceed the limit but no more paths
+        output_list.append(current_list)
+    return output_list
+
+
+def split_response_list(content_list, summarize_prompt, model='gpt-4-turbo'):
+    token_limitation = get_token_limit(model)  # Get input token limitation for current model
+    all_rules_content = '\n'.join(content_list)
+    formatted_all_response = summarize_prompt.format_map({'instruction': all_rules_content.strip()})
+    token_num_all_response = num_tokens_from_message(formatted_all_response, model)
+    if token_num_all_response > token_limitation:
+        current_len = num_tokens_from_message(summarize_prompt,model)
+        token_limitation -= current_len
+        list_of_response = split_rules_list(content_list, token_limitation, model)
+    else:
+        list_of_response = [[path.strip() + '\n' for path in content_list]]
+    print('len of list_of_response', len(list_of_response))
+    return list_of_response
+
+
+def load_rule_file(input_file_path):
+    
+    with open(input_file_path, 'r') as f:
+        content = f.read()
+        
+    rule_file_list = content.split("\n\n================================\n\n")
+    print(f"Processing file {input_file_path}")
+    print(f"Load {len(rule_file_list)-1} response ...")
+    return rule_file_list
+
+
+def main():
+    if args.subtask != "":
+        task_name = f"{args.dataset}_{args.subtask}"
+    else:
+        task_name = args.dataset
+    input_file_name = f"{args.input_model_folder}_{task_name}_dk_response_sample_{args.list_num}.txt"
+    input_file_path = os.path.join(args.input_folder, args.input_model_folder, args.dataset, input_file_name)
+    rule_file_list = load_rule_file(input_file_path)
+    summarize_prompt = (
+        "please extract and summarise rules to the following format (You can exclude duplicate rules). :\n"
+        "Rule X: .....\n"
+        "Rule X+1: .......\n"
+        "----------Please Summarise Based on the Context Below--------------"
+        "\n{instruction}")
+    splitted_response_list = split_response_list(rule_file_list, summarize_prompt)
+    response_list = []
+    for rule_list in splitted_response_list:
+        rule_content = '\n'.join(rule_list)
+        input_content = summarize_prompt.format_map({'instruction': rule_content.strip()})
+        response = query(input_content, args.api_key, model='gpt-4-turbo')
+        response_list.extend(response.split('\n'))
+    
+    output_folder = os.path.join(args.output_folder, args.input_model_folder, args.dataset)
+    if not os.path.exists(output_folder):
+        os.makedirs(output_folder)
+    name, ext = os.path.splitext(input_file_name)
+    output_file_name = name + '_summarized_rules.txt'
+    output_file = os.path.join(output_folder, output_file_name)
+
+    print(f"Writing file {output_file_name}")
+    with open(output_file, 'w') as f:
+        for res in response_list:
+            f.write(res)
+            f.write('\n')
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--input_folder', type=str, default='inference_model_response')
+    parser.add_argument('--input_model_folder', type=str, default='galactica-30b')
+    parser.add_argument('--dataset', type=str, default='sider')
+    parser.add_argument('--subtask', type=str, default='', help='subtask for sider/tox21/qm9')
+    parser.add_argument('--list_num', type=int, default=30, help='number of lists for model inference')
+    parser.add_argument('--output_folder', type=str, default='summarized_inference_rules', help="summarized rules folder")
+    parser.add_argument('--api_key', type=str, default="", help="Openai API Key")
+    args = parser.parse_args()
+    main()
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────
+FILE: synthesize.py
+────────────────────────────────────────────────────────────────────────────────
+
+import argparse
+from distutils.command import sdist
+import os
+import json
+import time
+import torch
+import transformers
+from inference import get_token_limit
+from transformers import AutoModelForCausalLM, AutoTokenizer, GenerationConfig, BitsAndBytesConfig
+from transformers import LlamaTokenizer, LlamaForCausalLM
+
+
+def get_hf_tokenizer_pipeline(model, is_8bit=False):
+    """Return HF tokenizer for the model"""
+    model = model.lower()
+    if model == 'falcon-7b':
+        hf_model = "tiiuae/falcon-7b-instruct"
+    elif model == 'falcon-40b':
+        hf_model = "tiiuae/falcon-40b-instruct"
+        is_8bit = True
+    elif model == "galactica-6.7b":
+        hf_model = "GeorgiaTechResearchInstitute/galactica-6.7b-evol-instruct-70k"
+    elif model == "galactica-30b":
+        hf_model = "GeorgiaTechResearchInstitute/galactica-30b-evol-instruct-70k"
+        is_8bit = True
+    elif model == "chemllm-7b":
+        hf_model = "AI4Chem/ChemLLM-7B-Chat"
+    elif model == "chemdfm":
+        hf_model = "X-LANCE/ChemDFM-13B-v1.0"
+    else:
+        raise NotImplementedError(f"Cannot find Hugging Face tokenizer for model {model}.")
+    model_kwargs = {}
+    quantization_config = None
+    if is_8bit:
+        quantization_config = BitsAndBytesConfig(load_in_8bit=True, llm_int8_threshold=200.0,)
+    if model == "chemllm-7b":
+        pipeline = AutoModelForCausalLM.from_pretrained(hf_model, torch_dtype=torch.float16,
+                                                        device_map="auto", trust_remote_code=True)
+        tokenizer = AutoTokenizer.from_pretrained(hf_model,trust_remote_code=True)
+    elif model == "chemdfm":
+        tokenizer = LlamaTokenizer.from_pretrained(hf_model)
+        pipeline = LlamaForCausalLM.from_pretrained(hf_model, torch_dtype=torch.float16, device_map="auto")
+    else:
+        model_kwargs['quantization_config'] = quantization_config
+        tokenizer = AutoTokenizer.from_pretrained(hf_model, use_fast=False, padding_side="left", trust_remote_code=True)
+        pipeline = transformers.pipeline("text-generation", model=hf_model, tokenizer=tokenizer,
+                                         torch_dtype=torch.float16, trust_remote_code=True, use_fast=False,
+                                         device_map='auto', model_kwargs=model_kwargs, )
+    return tokenizer, pipeline
+
+
+def get_synthesize_prompt():
+    """
+    Read prompt json file to load prompt for the task, return a task name list and a prompt list
+    """
+    prompt_file = os.path.join(args.input_folder, args.input_file)
+    pk_prompt_list = []
+    task_list = []
+    with open(prompt_file, 'r') as f:
+        prompt_dict = json.load(f)
+    if args.model.lower() in ["falcon-7b", "galactica-6.7b", "chemllm-7b", "chemdfm"]:
+        dataset_key = args.dataset + "_small"
+    else:
+        dataset_key = args.dataset + "_big"
+    print(f'Extracting {dataset_key} dataset prior knowledge prompt ....')
+    if not args.subtask:
+        task_list.append(args.dataset)
+        pk_prompt_list.append(prompt_dict[dataset_key])
+    elif args.subtask:  # for tox21 and sider
+        print(f"Extracting {args.subtask} task prior knowledge prompt ....")
+        task_list.append(args.dataset + "_" + args.subtask )
+        pk_prompt_list.append(prompt_dict[dataset_key][args.subtask])
+    else:
+        raise NotImplementedError(f"""No prior knowledge prompt for task {args.dataset}.""")
+    return task_list, pk_prompt_list
+
+
+def get_pk_model_response(model, tokenizer, pipeline, pk_prompt_list):
+    model = model.lower()
+    # prompt format depends on the LLM, you can add the system prompt here
+    if model in ["galactica-6.7b", "galactica-30b", "chemllm-7b"]:
+        system_prompt = ("Below is an instruction that describes a task. "
+                         "Write a response that appropriately completes the request.\n\n"
+                         "### Instruction:\n{instruction}\n\n### Response:\n")
+    elif model in ['falcon-7b', 'falcon-40b']:
+        system_prompt = "{instruction}\n"
+    elif model in ["chemdfm"]:
+        system_prompt = "Human: {instruction}\nAssistant:"
+    else:
+        system_prompt = "{instruction}\n"
+    response_list = []
+    if model in ['falcon-7b', 'falcon-40b', "galactica-6.7b", "galactica-30b", "chemllm-7b", "chemdfm"]:
+        for pk_prompt in pk_prompt_list:
+            input_text = system_prompt.format_map({'instruction': pk_prompt.strip()})
+            len_input_text = len(tokenizer.tokenize(input_text))
+            print(input_text)
+            max_new_token = get_token_limit(model, for_response=True) - len_input_text
+            if model in ['chemllm-7b']:
+                inputs = tokenizer(input_text, return_tensors="pt").to("cuda")
+                generation_config = GenerationConfig(
+                                    do_sample=True,
+                                    top_k=1,
+                                    temperature=float(0.5),
+                                    max_new_tokens=max_new_token,
+                                    repetition_penalty=float(1.2),
+                                    pad_token_id=tokenizer.eos_token_id
+                                    )
+                outputs = pipeline.generate(**inputs, generation_config=generation_config)
+                generated_text = tokenizer.decode(outputs[0], skip_special_tokens=True)
+            elif model in ["chemdfm"]:
+                inputs = tokenizer(input_text, return_tensors="pt").to("cuda")
+                generation_config = GenerationConfig(
+                                    do_sample=True,
+                                    top_k=20,
+                                    top_p=0.9,
+                                    temperature=0.9,
+                                    max_new_tokens=max_new_token,
+                                    repetition_penalty=1.05,
+                                    pad_token_id=tokenizer.eos_token_id
+                                    )
+                outputs = pipeline.generate(**inputs, generation_config=generation_config)
+                generated_text = tokenizer.batch_decode(outputs, skip_special_tokens=True)[0][len(input_text):]
+            else:
+                text_generator = pipeline(
+                    input_text,
+                    min_new_tokens=0,
+                    max_new_tokens=max_new_token,
+                    do_sample=False,
+                    num_beams=3,  # beam search
+                    temperature=float(0.5),  # randomness/diversity
+                    repetition_penalty=float(1.2),
+                    renormalize_logits=True
+                )
+                generated_text = text_generator[0]['generated_text']
+            if model in ["galactica-6.7b", "galactica-30b", 'chemllm-7b']:
+                generated_text = generated_text.split('### Response:\n')[1]
+            elif model in ['falcon-7b', 'falcon-40b', 'chemdfm']:
+                pass
+            print(generated_text)
+            response_list.append(generated_text)
+    else:
+        raise NotImplementedError(f"""get_model_response() is not implemented for model {model}.""")
+    return response_list
+
+
+def main():
+    tokenizer, pipeline = get_hf_tokenizer_pipeline(args.model)
+    task_list, pk_prompt_list = get_synthesize_prompt()
+    response_list = get_pk_model_response(args.model, tokenizer, pipeline, pk_prompt_list)
+    output_file_folder = os.path.join(args.output_folder, args.model, args.dataset)
+    if args.subtask != '':
+        subtask_name = "_" + args.subtask
+    else:
+        subtask_name = ''
+    output_file = os.path.join(output_file_folder, f'{args.model}{subtask_name}_pk_response.txt')
+    if not os.path.exists(output_file_folder):
+        os.makedirs(output_file_folder)
+    with open(output_file, 'w') as f:
+        for i in range(len(task_list)):
+            f.write(f'task name: {task_list[i]}\n')
+            f.write('Response from model: \n')
+            f.write(response_list[i])
+            f.write("\n\n================================\n\n")
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--dataset', type=str, default='bbbp', help='dataset/task name')
+    parser.add_argument('--subtask', type=str, default='', help='subtask of tox21/sider dataset')
+    parser.add_argument('--model', type=str, default='galactica-6.7b', help='LLM model name')
+    parser.add_argument('--input_folder', type=str, default='prompt_file', help='Synthesize prompt file folder')
+    parser.add_argument('--input_file', type=str, default='synthesize_prompt.json', help='synthesize prompt json file')
+    parser.add_argument('--output_folder', type=str, default='synthesize_model_response', help='Synthesize output folder')
+
+    args = parser.parse_args()
+
+    start = time.time()
+    main()
+    end = time.time()
+    print(f"Synthesize/Time elapsed: {end-start} seconds")
+
+
+================================================================================
+JSON FILES (.json)
+================================================================================
+
+
+────────────────────────────────────────────────────────────────────────────────
+FILE: llm4sd_models.json
+────────────────────────────────────────────────────────────────────────────────
+
+{
+    "bbbp": {
+        "n_estimators": 700,
+        "max_depth": 41,
+        "min_samples_split": 6,
+        "bootstrap": false,
+        "class_weight": null,
+        "criterion": "entropy",
+        "min_samples_leaf": 4,
+        "warm_start": true,
+        "max_features": "log2"
+    },
+    "clintox": {
+        "n_estimators": 200,
+        "max_depth": 4,
+        "min_samples_split": 6,
+        "bootstrap": false,
+        "class_weight": "balanced",
+        "criterion": "gini",
+        "min_samples_leaf": 3,
+        "max_features": "sqrt",
+        "warm_start": true
+    },
+    "hiv": {
+        "n_estimators": 700,
+        "max_depth": null,
+        "min_samples_split": 100,
+        "bootstrap": true,
+        "class_weight": "balanced",
+        "criterion": "entropy",
+        "min_samples_leaf": 1,
+        "n_jobs": -1
+    },
+    "bace": {
+        "n_estimators": 500,
+        "max_depth": null,
+        "min_samples_split": 60,
+        "bootstrap": true,
+        "class_weight": null,
+        "criterion": "entropy",
+        "min_samples_leaf": 1,
+        "max_features": "log2",
+        "warm_start": true,
+        "ccp_alpha": 0.0
+    },
+    "esol": {
+        "n_estimators": 500,
+        "max_depth": null,
+        "criterion": "absolute_error",
+        "min_samples_leaf": 1,
+        "bootstrap": true,
+        "n_jobs": -1
+    },
+    "lipophilicity": {
+        "n_estimators": 600,
+        "max_depth": null,
+        "criterion": "squared_error",
+        "min_samples_leaf": 1,
+        "bootstrap": true,
+        "n_jobs": -1
+    },
+    "freesolv": {
+        "n_estimators": 100,
+        "max_depth": null,
+        "min_samples_split": 7,
+        "min_samples_leaf": 2,
+        "bootstrap": false,
+        "criterion": "friedman_mse", 
+        "max_features": 29,
+        "n_jobs": -1,
+        "max_leaf_nodes": 80,
+        "ccp_alpha": 0.002,
+        "warm_start": true
+    },
+    "tox21": {
+        "nr-ar": {
+            "n_estimators": 150,
+            "max_depth": 10,
+            "min_samples_leaf": 4,
+            "min_samples_split": 2,
+            "criterion": "gini",
+            "random_state": 1,
+            "n_jobs": -1
+        },
+        "nr-ar-lbd": {
+            "n_estimators": 100,
+            "max_depth": null,
+            "min_samples_leaf": 1,
+            "min_samples_split": 10,
+            "criterion": "gini",
+            "random_state": 1,
+            "n_jobs": -1
+        },
+        "nr-ahr": {
+            "n_estimators": 550,
+            "max_depth": 10,
+            "min_samples_leaf": 1,
+            "min_samples_split": 5,
+            "criterion": "entropy",
+            "random_state": 1,
+            "n_jobs": -1
+        },
+        "nr-aromatase": {
+            "n_estimators": 100,
+            "max_depth": 20,
+            "min_samples_leaf": 4,
+            "min_samples_split": 10,
+            "criterion": "entropy",
+            "random_state": 1,
+            "n_jobs": -1
+        },
+        "nr-er": {
+            "n_estimators": 150,
+            "max_depth": 10,
+            "min_samples_leaf": 2,
+            "min_samples_split": 10,
+            "criterion": "gini",
+            "random_state": 1,
+            "n_jobs": -1
+        },
+        "nr-er-lbd": {
+            "n_estimators": 100,
+            "max_depth": 20,
+            "min_samples_leaf": 2,
+            "min_samples_split": 10,
+            "criterion": "entropy",
+            "random_state": 1,
+            "n_jobs": -1
+        },
+        "nr-ppar-gamma": {
+            "n_estimators": 150,
+            "max_depth": null,
+            "min_samples_leaf": 2,
+            "min_samples_split": 10,
+            "criterion": "entropy",
+            "random_state": 1,
+            "n_jobs": -1
+        },
+        "sr-are": {
+            "n_estimators": 150,
+            "max_depth": null,
+            "min_samples_leaf": 1,
+            "min_samples_split": 5,
+            "criterion": "gini",
+            "random_state": 1,
+            "n_jobs": -1
+        },
+        "sr-atad5": {
+            "n_estimators": 100,
+            "max_depth": 20,
+            "min_samples_leaf": 2,
+            "min_samples_split": 5,
+            "criterion": "gini",
+            "random_state": 1,
+            "n_jobs": -1
+        },
+        "sr-hse": {
+            "n_estimators": 100,
+            "max_depth": 20,
+            "min_samples_leaf": 1,
+            "min_samples_split": 2,
+            "criterion": "entropy",
+            "random_state": 1,
+            "n_jobs": -1
+        },
+        "sr-mmp": {
+            "n_estimators": 250,
+            "max_depth": null,
+            "min_samples_leaf": 4,
+            "min_samples_split": 10,
+            "criterion": "entropy",
+            "random_state": 1,
+            "n_jobs": -1
+        },
+        "sr-p53": {
+            "n_estimators": 250,
+            "max_depth": null,
+            "min_samples_leaf": 2,
+            "min_samples_split": 5,
+            "criterion": "entropy",
+            "random_state": 1,
+            "n_jobs": -1
+        }
+    },
+    "sider": {
+        "hepatobiliary disorders": {
+            "n_estimators": 250,
+            "max_depth": 10,
+            "min_samples_leaf": 1,
+            "min_samples_split": 2,
+            "criterion": "entropy",
+            "random_state": 8,
+            "n_jobs": -1
+        },
+        "metabolism and nutrition disorders": {
+            "n_estimators": 100,
+            "max_depth": null,
+            "min_samples_leaf": 4,
+            "min_samples_split": 2,
+            "criterion": "entropy",
+            "random_state": 8,
+            "n_jobs": -1
+        },
+        "product issues": {
+            "n_estimators": 150,
+            "max_depth": null,
+            "min_samples_leaf": 1,
+            "min_samples_split": 5,
+            "criterion": "gini",
+            "random_state": 8,
+            "n_jobs": -1
+        },
+        "eye disorders": {
+            "n_estimators": 150,
+            "max_depth": 20,
+            "min_samples_leaf": 1,
+            "min_samples_split": 2,
+            "criterion": "entropy",
+            "random_state": 8,
+            "n_jobs": -1
+        },
+        "investigations": {
+            "n_estimators": 100,
+            "max_depth": 20,
+            "min_samples_leaf": 2,
+            "min_samples_split": 10,
+            "criterion": "gini",
+            "random_state": 8,
+            "n_jobs": -1
+        },
+        "musculoskeletal and connective tissue disorders": {
+            "n_estimators": 100,
+            "max_depth": 20,
+            "min_samples_leaf": 2,
+            "min_samples_split": 10,
+            "criterion": "entropy",
+            "random_state": 8,
+            "n_jobs": -1
+        },
+        "gastrointestinal disorders": {
+            "n_estimators": 150,
+            "max_depth": null,
+            "min_samples_leaf": 2,
+            "min_samples_split": 2,
+            "criterion": "entropy",
+            "random_state": 8,
+            "n_jobs": -1
+        },
+        "social circumstances": {
+            "n_estimators": 100,
+            "max_depth": 10,
+            "min_samples_leaf": 4,
+            "min_samples_split": 2,
+            "criterion": "entropy",
+            "random_state": 8,
+            "n_jobs": -1
+        },
+        "immune system disorders": {
+            "n_estimators": 100,
+            "max_depth": 10,
+            "min_samples_leaf": 2,
+            "min_samples_split": 2,
+            "criterion": "gini",
+            "random_state": 8,
+            "n_jobs": -1
+        },
+        "reproductive system and breast disorders": {
+            "n_estimators": 100,
+            "max_depth": 10,
+            "min_samples_leaf": 6,
+            "min_samples_split": 2,
+            "criterion": "gini",
+            "random_state": 8,
+            "n_jobs": -1
+        },
+        "neoplasms benign, malignant and unspecified (incl cysts and polyps)": {
+            "n_estimators": 100,
+            "max_depth": 20,
+            "min_samples_leaf": 6,
+            "min_samples_split": 2,
+            "criterion": "gini",
+            "random_state": 8,
+            "n_jobs": -1
+        },
+        "general disorders and administration site conditions": {
+            "n_estimators": 100,
+            "max_depth": 10,
+            "min_samples_leaf": 2,
+            "min_samples_split": 2,
+            "criterion": "entropy",
+            "random_state": 8,
+            "n_jobs": -1
+        },
+        "endocrine disorders": {
+            "n_estimators": 200,
+            "max_depth": 10,
+            "min_samples_leaf": 1,
+            "min_samples_split": 2,
+            "criterion": "gini",
+            "random_state": 8,
+            "n_jobs": -1
+        },
+        "surgical and medical procedures": {
+            "n_estimators": 100,
+            "max_depth": 10,
+            "min_samples_leaf": 2,
+            "min_samples_split": 10,
+            "criterion": "gini",
+            "random_state": 8,
+            "n_jobs": -1
+        },
+        "vascular disorders": {
+            "n_estimators": 450,
+            "max_depth": null,
+            "min_samples_leaf": 1,
+            "min_samples_split": 5,
+            "criterion": "gini",
+            "random_state": 8,
+            "n_jobs": -1
+        },
+        "blood and lymphatic system disorders": {
+            "n_estimators": 300,
+            "max_depth": 10,
+            "min_samples_leaf": 2,
+            "min_samples_split": 10,
+            "criterion": "entropy",
+            "random_state": 8,
+            "n_jobs": -1
+        },
+        "skin and subcutaneous tissue disorders": {
+            "n_estimators": 150,
+            "max_depth": 20,
+            "min_samples_leaf": 1,
+            "min_samples_split": 5,
+            "criterion": "entropy",
+            "random_state": 8,
+            "n_jobs": -1
+        },
+        "congenital, familial and genetic disorders": {
+            "n_estimators": 100,
+            "max_depth": 20,
+            "min_samples_leaf": 4,
+            "min_samples_split": 2,
+            "criterion": "entropy",
+            "random_state": 8,
+            "n_jobs": -1
+        },
+        "infections and infestations": {
+            "n_estimators": 400,
+            "max_depth": null,
+            "min_samples_leaf": 2,
+            "min_samples_split": 5,
+            "criterion": "gini",
+            "random_state": 8,
+            "n_jobs": -1
+        },
+        "respiratory, thoracic and mediastinal disorders": {
+            "n_estimators": 100,
+            "max_depth": 10,
+            "min_samples_leaf": 1,
+            "min_samples_split": 2,
+            "criterion": "entropy",
+            "random_state": 8,
+            "n_jobs": -1
+        },
+        "psychiatric disorders": {
+            "n_estimators": 100,
+            "max_depth": null,
+            "min_samples_leaf": 4,
+            "min_samples_split": 10,
+            "criterion": "entropy",
+            "random_state": 8,
+            "n_jobs": -1
+        },
+        "renal and urinary disorders": {
+            "n_estimators": 150,
+            "max_depth": 20,
+            "min_samples_leaf": 6,
+            "min_samples_split": 2,
+            "criterion": "entropy",
+            "random_state": 8,
+            "n_jobs": -1
+        },
+        "pregnancy, puerperium and perinatal conditions": {
+            "n_estimators": 450,
+            "max_depth": 10,
+            "min_samples_leaf": 4,
+            "min_samples_split": 10,
+            "criterion": "entropy",
+            "random_state": 8,
+            "n_jobs": -1
+        },
+        "ear and labyrinth disorders": {
+            "n_estimators": 100,
+            "max_depth": 10,
+            "min_samples_leaf": 1,
+            "min_samples_split": 10,
+            "criterion": "gini",
+            "random_state": 8,
+            "n_jobs": -1
+        },
+        "cardiac disorders": {
+            "n_estimators": 400,
+            "max_depth": null,
+            "min_samples_leaf": 1,
+            "min_samples_split": 2,
+            "criterion": "entropy",
+            "random_state": 8,
+            "n_jobs": -1
+        },
+        "nervous system disorders": {
+            "n_estimators": 100,
+            "max_depth": 10,
+            "min_samples_leaf": 4,
+            "min_samples_split": 2,
+            "criterion": "entropy",
+            "random_state": 8,
+            "n_jobs": -1
+        },
+        "injury, poisoning and procedural complications": {
+            "n_estimators": 200,
+            "max_depth": 20,
+            "min_samples_leaf": 1,
+            "min_samples_split": 10,
+            "criterion": "gini",
+            "random_state": 8,
+            "n_jobs": -1
+        }
+    }
+}
+
+
+────────────────────────────────────────────────────────────────────────────────
+FILE: prompt_file\inference_prompt.json
+────────────────────────────────────────────────────────────────────────────────
+
+{
+  "bbbp": "Assume you are a very experienced Chemist. In the following data, with label 1, it means the smiles string is BBBP. With label 0, it means the smiles string is not BBBP. Please infer step-by-step to come up with 3 rules that directly relate the properties/structures of a molecule to predict if it can be BBBP.",
+  "clintox": "Assume you are a very experienced Chemist. In the following data, with label 1, it means the molecule is approved by FDA, With label 0, it means the molecule failed clinical trails for toxicity reasons. Please infer step-by-step to come up with 3 rules that directly relate the properties/structures of a molecule to predict if it can be approved by FDA.",
+  "hiv": "Assume you are a very experienced Chemist. In the following data, with label 1, it means the molecule can inhibit HIV replication, With label 0, it means the molecule cannot inhibit HIV replication. Please infer step-by-step to come up with 3 rules that directly relate the properties/structures of a molecule to predict if it can be inhibit HIV replication.",
+  "bace": "Assume you are a very experienced Chemist. In the following data, with label 1, it means the molecule can inhibit human \u03b2-secretase 1(BACE-1), With label 0, it means the molecule cannot inhibit human \u03b2-secretase 1(BACE-1). Please infer step-by-step to come up with 3 rules that directly relate the properties/structures of a molecule to predict if it can be inhibit human \u03b2-secretase 1(BACE-1).",
+  "esol": "Assume you are a very experienced chemist. The following data includes molecules and their corresponding value (the water solubility data/ ESOL value (log solubility in mols per litre). Please infer step-by-step to come up with 3 rules that directly relate the properties/structures of a molecule to predict molecules ESOL value.",
+  "lipophilicity": "Assume you are a very experienced chemist. The following data includes molecules and their corresponding value (octanol/water distribution coefficient (logD at pH 7.4)). Please infer step-by-step to come up with 3 rules that directly relate the properties/structures of a molecule to predict molecules lipophilicity.",
+  "freesolv": "Assume you are a very experienced chemist. The following data includes molecules and their corresponding value (hydration free energy of a molecule in water). Please infer step-by-step to come up with 3 rules that directly relate the properties/structures of a molecule to predict molecules hydration free energy in water.",
+  "tox21": {
+    "nr-ar": "Assume you are a very experienced Chemist. In the following data, with label 1, it means the smiles string is related to toxicity activity of a molecule against the androgen receptor in the nuclear receptor (NR) signaling pathway. With label 0, it means the smiles string is not. Please infer step-by-step to come up with 3 rules that directly relate the properties/structures of a molecule to predict whether it is can cause adverse effect.",
+    "nr-ar-lbd": "Assume you are a very experienced Chemist. In the following data, with label 1, it means the smiles string is related to toxicity activity of a molecule against the androgen receptor ligand-binding domain in the nuclear receptor (NR) signaling pathway. With label 0, it means the smiles string is not. Please infer step-by-step to come up with 3 rules that directly relate the properties/structures of a molecule to predict whether it is can cause adverse effect.",
+    "nr-ahr": "Assume you are a very experienced Chemist. In the following data, with label 1, it means the smiles string is related to toxicity activity of a molecule against the aryl hydrocarbon receptor in the nuclear receptor (NR) signaling pathway. With label 0, it means the smiles string is not. Please infer step-by-step to come up with 3 rules that directly relate the properties/structures of a molecule to predict whether it is can cause adverse effect.",
+    "nr-aromatase": "Assume you are a very experienced Chemist. In the following data, with label 1, it means the smiles string is related to toxicity activity of a molecule against the aromatase in the nuclear receptor (NR) signaling pathway. With label 0, it means the smiles string is not. Please infer step-by-step to come up with 3 rules that directly relate the properties/structures of a molecule to predict whether it is can cause adverse effect.",
+    "nr-er": "Assume you are a very experienced Chemist. In the following data, with label 1, it means the smiles string is related to toxicity activity of a molecule against the estrogen receptor in the nuclear receptor (NR) signaling pathway. With label 0, it means the smiles string is not. Please infer step-by-step to come up with 3 rules that directly relate the properties/structures of a molecule to predict whether it is can cause adverse effect.",
+    "nr-er-lbd": "Assume you are a very experienced Chemist. In the following data, with label 1, it means the smiles string is related to toxicity activity of a molecule against the estrogen receptor ligand-binding domain in the nuclear receptor (NR) signaling pathway. With label 0, it means the smiles string is not. Please infer step-by-step to come up with 3 rules that directly relate the properties/structures of a molecule to predict whether it is can cause adverse effect.",
+    "nr-ppar-gamma": "Assume you are a very experienced Chemist. In the following data, with label 1, it means the smiles string is related to toxicity activity of a molecule against the peroxisome proliferator activated receptor in the nuclear receptor (NR) signaling pathway. With label 0, it means the smiles string is not. Please infer step-by-step to come up with 3 rules that directly relate the properties/structures of a molecule to predict whether it is can cause adverse effect.",
+    "sr-are": "Assume you are a very experienced Chemist. In the following data, with label 1, it means the smiles string is related to toxicity activity of a molecule against the nuclear factor (erythroid- derived 2)-like 2 antioxidant responsive element in the stress response (SR) signaling pathway. With label 0, it means the smiles string is not. Please infer step-by-step to come up with 3 rules that directly relate the properties/structures of a molecule to predict whether it is can cause adverse effect.",
+    "sr-atad5": "Assume you are a very experienced Chemist. In the following data, with label 1, it means the smiles string is related to toxicity activity of a molecule against the genotoxicity indicated by ATAD5 in the stress response (SR) signaling pathway. With label 0, it means the smiles string is not. Please infer step-by-step to come up with 3 rules that directly relate the properties/structures of a molecule to predict whether it is can cause adverse effect.",
+    "sr-hse": "Assume you are a very experienced Chemist. In the following data, with label 1, it means the smiles string is related to toxicity activity of a molecule against the heat shock factor response element in the stress response (SR) signaling pathway. With label 0, it means the smiles string is not. Please infer step-by-step to come up with 3 rules that directly relate the properties/structures of a molecule to predict whether it is can cause adverse effect.",
+    "sr-mmp": "Assume you are a very experienced Chemist. In the following data, with label 1, it means the smiles string is related to toxicity activity of a molecule against the mitochondrial membrane potential in the stress response (SR) signaling pathway. With label 0, it means the smiles string is not. Please infer step-by-step to come up with 3 rules that directly relate the properties/structures of a molecule to predict whether it is can cause adverse effect.",
+    "sr-p53": "Assume you are a very experienced Chemist. In the following data, with label 1, it means the smiles string is related to toxicity activity of a molecule against the DNA damage p53-pathway in the stress response (SR) signaling pathway. With label 0, it means the smiles string is not. Please infer step-by-step to come up with 3 rules that directly relate the properties/structures of a molecule to predict whether it is can cause adverse effect."
+  },
+  "sider": {
+    "hepatobiliary disorders": "Assume you are a very experienced Chemist. In the following data, with label 1, it means the smiles string is related to the side-effect activity of a molecule related to hepatobiliary disorders. With label 0, it means the smiles string is not. Please infer step-by-step to come up with 3 rules that directly relate the properties/structures of a molecule to predict whether it is can cause adverse effect.",
+    "metabolism and nutrition disorders": "Assume you are a very experienced Chemist. In the following data, with label 1, it means the smiles string is related to the side-effect activity of a molecule related to metabolism and nutrition disorders. With label 0, it means the smiles string is not. Please infer step-by-step to come up with 3 rules that directly relate the properties/structures of a molecule to predict whether it is can cause adverse effect.",
+    "product issues": "Assume you are a very experienced Chemist. In the following data, with label 1, it means the smiles string is related to the side-effect activity of a molecule related to product issues. With label 0, it means the smiles string is not. Please infer step-by-step to come up with 3 rules that directly relate the properties/structures of a molecule to predict whether it is can cause adverse effect.",
+    "eye disorders": "Assume you are a very experienced Chemist. In the following data, with label 1, it means the smiles string is related to the side-effect activity of a molecule related to eye disorders. With label 0, it means the smiles string is not. Please infer step-by-step to come up with 3 rules that directly relate the properties/structures of a molecule to predict whether it is can cause adverse effect.",
+    "investigations": "Assume you are a very experienced Chemist. In the following data, with label 1, it means the smiles string is related to the side-effect activity of a molecule related to investigations. With label 0, it means the smiles string is not. Please infer step-by-step to come up with 3 rules that directly relate the properties/structures of a molecule to predict whether it is can cause adverse effect.",
+    "musculoskeletal and connective tissue disorders": "Assume you are a very experienced Chemist. In the following data, with label 1, it means the smiles string is related to the side-effect activity of a molecule related to musculoskeletal and connective tissue disorders. With label 0, it means the smiles string is not. Please infer step-by-step to come up with 3 rules that directly relate the properties/structures of a molecule to predict whether it is can cause adverse effect.",
+    "gastrointestinal disorders": "Assume you are a very experienced Chemist. In the following data, with label 1, it means the smiles string is related to the side-effect activity of a molecule related to gastrointestinal disorders. With label 0, it means the smiles string is not. Please infer step-by-step to come up with 3 rules that directly relate the properties/structures of a molecule to predict whether it is can cause adverse effect.",
+    "social circumstances": "Assume you are a very experienced Chemist. In the following data, with label 1, it means the smiles string is related to the side-effect activity of a molecule related to social circumstances. With label 0, it means the smiles string is not. Please infer step-by-step to come up with 3 rules that directly relate the properties/structures of a molecule to predict whether it is can cause adverse effect.",
+    "immune system disorders": "Assume you are a very experienced Chemist. In the following data, with label 1, it means the smiles string is related to the side-effect activity of a molecule related to immune system disorders. With label 0, it means the smiles string is not. Please infer step-by-step to come up with 3 rules that directly relate the properties/structures of a molecule to predict whether it is can cause adverse effect.",
+    "reproductive system and breast disorders": "Assume you are a very experienced Chemist. In the following data, with label 1, it means the smiles string is related to the side-effect activity of a molecule related to reproductive system and breast disorders. With label 0, it means the smiles string is not. Please infer step-by-step to come up with 3 rules that directly relate the properties/structures of a molecule to predict whether it is can cause adverse effect.",
+    "neoplasms benign, malignant and unspecified (incl cysts and polyps)": "Assume you are a very experienced Chemist. In the following data, with label 1, it means the smiles string is related to the side-effect activity of a molecule related to neoplasms benign, malignant and unspecified (incl cysts and polyps). With label 0, it means the smiles string is not. Please infer step-by-step to come up with 3 rules that directly relate the properties/structures of a molecule to predict whether it is can cause adverse effect.",
+    "general disorders and administration site conditions": "Assume you are a very experienced Chemist. In the following data, with label 1, it means the smiles string is related to the side-effect activity of a molecule related to general disorders and administration site conditions. With label 0, it means the smiles string is not. Please infer step-by-step to come up with 3 rules that directly relate the properties/structures of a molecule to predict whether it is can cause adverse effect.",
+    "endocrine disorders": "Assume you are a very experienced Chemist. In the following data, with label 1, it means the smiles string is related to the side-effect activity of a molecule related to endocrine disorders. With label 0, it means the smiles string is not. Please infer step-by-step to come up with 3 rules that directly relate the properties/structures of a molecule to predict whether it is can cause adverse effect.",
+    "surgical and medical procedures": "Assume you are a very experienced Chemist. In the following data, with label 1, it means the smiles string is related to the side-effect activity of a molecule related to surgical and medical procedures. With label 0, it means the smiles string is not. Please infer step-by-step to come up with 3 rules that directly relate the properties/structures of a molecule to predict whether it is can cause adverse effect.",
+    "vascular disorders": "Assume you are a very experienced Chemist. In the following data, with label 1, it means the smiles string is related to the side-effect activity of a molecule related to vascular disorders. With label 0, it means the smiles string is not. Please infer step-by-step to come up with 3 rules that directly relate the properties/structures of a molecule to predict whether it is can cause adverse effect.",
+    "blood and lymphatic system disorders": "Assume you are a very experienced Chemist. In the following data, with label 1, it means the smiles string is related to the side-effect activity of a molecule related to blood and lymphatic system disorders. With label 0, it means the smiles string is not. Please infer step-by-step to come up with 3 rules that directly relate the properties/structures of a molecule to predict whether it is can cause adverse effect.",
+    "skin and subcutaneous tissue disorders": "Assume you are a very experienced Chemist. In the following data, with label 1, it means the smiles string is related to the side-effect activity of a molecule related to skin and subcutaneous tissue disorders. With label 0, it means the smiles string is not. Please infer step-by-step to come up with 3 rules that directly relate the properties/structures of a molecule to predict whether it is can cause adverse effect.",
+    "congenital, familial and genetic disorders": "Assume you are a very experienced Chemist. In the following data, with label 1, it means the smiles string is related to the side-effect activity of a molecule related to congenital, familial and genetic disorders. With label 0, it means the smiles string is not. Please infer step-by-step to come up with 3 rules that directly relate the properties/structures of a molecule to predict whether it is can cause adverse effect.",
+    "infections and infestations": "Assume you are a very experienced Chemist. In the following data, with label 1, it means the smiles string is related to the side-effect activity of a molecule related to infections and infestations. With label 0, it means the smiles string is not. Please infer step-by-step to come up with 3 rules that directly relate the properties/structures of a molecule to predict whether it is can cause adverse effect.",
+    "respiratory, thoracic and mediastinal disorders": "Assume you are a very experienced Chemist. In the following data, with label 1, it means the smiles string is related to the side-effect activity of a molecule related to respiratory, thoracic and mediastinal disorders. With label 0, it means the smiles string is not. Please infer step-by-step to come up with 3 rules that directly relate the properties/structures of a molecule to predict whether it is can cause adverse effect.",
+    "psychiatric disorders": "Assume you are a very experienced Chemist. In the following data, with label 1, it means the smiles string is related to the side-effect activity of a molecule related to psychiatric disorders. With label 0, it means the smiles string is not. Please infer step-by-step to come up with 3 rules that directly relate the properties/structures of a molecule to predict whether it is can cause adverse effect.",
+    "renal and urinary disorders": "Assume you are a very experienced Chemist. In the following data, with label 1, it means the smiles string is related to the side-effect activity of a molecule related to renal and urinary disorders. With label 0, it means the smiles string is not. Please infer step-by-step to come up with 3 rules that directly relate the properties/structures of a molecule to predict whether it is can cause adverse effect.",
+    "pregnancy, puerperium and perinatal conditions": "Assume you are a very experienced Chemist. In the following data, with label 1, it means the smiles string is related to the side-effect activity of a molecule related to pregnancy, puerperium and perinatal conditions. With label 0, it means the smiles string is not. Please infer step-by-step to come up with 3 rules that directly relate the properties/structures of a molecule to predict whether it is can cause adverse effect.",
+    "ear and labyrinth disorders": "Assume you are a very experienced Chemist. In the following data, with label 1, it means the smiles string is related to the side-effect activity of a molecule related to ear and labyrinth disorders. With label 0, it means the smiles string is not. Please infer step-by-step to come up with 3 rules that directly relate the properties/structures of a molecule to predict whether it is can cause adverse effect.",
+    "cardiac disorders": "Assume you are a very experienced Chemist. In the following data, with label 1, it means the smiles string is related to the side-effect activity of a molecule related to cardiac disorders. With label 0, it means the smiles string is not. Please infer step-by-step to come up with 3 rules that directly relate the properties/structures of a molecule to predict whether it is can cause adverse effect.",
+    "nervous system disorders": "Assume you are a very experienced Chemist. In the following data, with label 1, it means the smiles string is related to the side-effect activity of a molecule related to nervous system disorders. With label 0, it means the smiles string is not. Please infer step-by-step to come up with 3 rules that directly relate the properties/structures of a molecule to predict whether it is can cause adverse effect.",
+    "injury, poisoning and procedural complications": "Assume you are a very experienced Chemist. In the following data, with label 1, it means the smiles string is related to the side-effect activity of a molecule related to injury, poisoning and procedural complications. With label 0, it means the smiles string is not. Please infer step-by-step to come up with 3 rules that directly relate the properties/structures of a molecule to predict whether it is can cause adverse effect."
+  },
+  "mu": "Assume you are an experienced chemist. The following data include molecules and their corresponding Mu value. Please infer step-by-step to come up with 3 rules that directly relate the properties/structures of a molecule to predict the Mu value.",
+  "alpha": "Assume you are an experienced chemist. The following data include molecules and their corresponding alpha value. Please infer step-by-step to come up with 3 rules that directly relate the properties/structures of a molecule to predict the alpha value.",
+  "R^2": "Assume you are an experienced chemist. The following data include molecules and their corresponding epsilon R^2 value. Please infer step-by-step to come up with 3 rules that directly relate the properties/structures of a molecule to predict the R^2 value.",
+  "epsilon_HOMO": "Assume you are an experienced chemist. The following data include molecules and their corresponding HOMO value. Please infer step-by-step to come up with 3 rules that directly relate the properties/structures of a molecule to predict the epsilon HOMO value.",
+  "epsilon_LUMO": "Assume you are an experienced chemist. The following data include molecules and their corresponding epsilon LUMO value. Please infer step-by-step to come up with 3 rules that directly relate the properties/structures of a molecule to predict the epsilon LUMO value.",
+  "Delta_epsilon": "Assume you are an experienced chemist. The following data include molecules and their corresponding HOMO-LUMO gap value. Please infer step-by-step to come up with 3 rules that directly relate the properties/structures of a molecule to predict the HOMO-LUMO gap value.",
+  "ZPVE": "Assume you are an experienced chemist. The following data include molecules and their corresponding ZPVE value. Please infer step-by-step to come up with 3 rules that directly relate the properties/structures of a molecule to predict the ZPVE value.",
+  "U_0": "Assume you are an experienced chemist. The following data include molecules and their corresponding U_0 value. Please infer step-by-step to come up with 3 rules that directly relate the properties/structures of a molecule to predict the U_0 value.",
+  "U": "Assume you are an experienced chemist. The following data include molecules and their corresponding U value. Please infer step-by-step to come up with 3 rules that directly relate the properties/structures of a molecule to predict the U value.",
+  "H": "Assume you are an experienced chemist. The following data include molecules and their corresponding H value. Please infer step-by-step to come up with 3 rules that directly relate the properties/structures of a molecule to predict the H value.",
+  "G": "Assume you are an experienced chemist. The following data include molecules and their corresponding G value. Please infer step-by-step to come up with 3 rules that directly relate the properties/structures of a molecule to predict the G value.",
+  "c_v": "Assume you are an experienced chemist. The following data include molecules and their corresponding Cv value. Please infer step-by-step to come up with 3 rules that directly relate the properties/structures of a molecule to predict the Cv value."
+}
+
+
+────────────────────────────────────────────────────────────────────────────────
+FILE: prompt_file\synthesize_prompt.json
+────────────────────────────────────────────────────────────────────────────────
+
+{
+  "bbbp_small": "Assumed you are an experienced chemist. Please come up with 20 rules that you think are very important to predict if a molecule is blood brain barrier permeable (BBBP). Each rule is either about the structure or property of molecules. Each rule starts with 'Calculate....' and don't explain, be short and within 5 words.",
+  "bbbp_big": "Assumed you are an experienced chemist. Please come up with 30 rules that you think are very important to predict if a molecule is blood brain barrier permeable (BBBP). Each rule is either about the structure or property of molecules. Each rule starts with 'Calculate....' and don't explain, be short and within 20 words.",
+  "clintox_small": "Assumed you are an experienced chemist. Please come up with 20 rules that you think are very important to predict if a molecule will be approved by the FDA or failed clinical trials for toxicity reasons.. Each rule is either about the structure or property of molecules. Each rule starts with 'Calculate....' and don't explain, be short and within 5 words.",
+  "clintox_big": "Assumed you are an experienced chemist. Please come up with 30 rules that you think are very important to predict if a molecule will fail clinical trails due to toxicity reasons. Each rule is either about the structure or property of molecules. Each rule starts with 'Calculate....' and don't explain, be short and within 20 words.",
+  "hiv_small": "Assumed you are an experienced chemist. Please come up with 20 rules that you think are very important to predict if a molecule can inhibit HIV replication. Each rule is either about the structure or property of molecules. Each rule starts with 'Calculate....' and don't explain, be short and within 5 words.",
+  "hiv_big": "Assumed you are an experienced chemist. Please come up with 30 rules that you think are very important to predict if a molecule can inhibit HIV replication. Each rule is either about the structure or property of molecules. Each rule starts with 'Calculate....' and don't explain, be short and within 20 words.",
+  "bace_small": "Assumed you are an experienced chemist. Please come up with 20 rules that you think are very important to predict if a molecule can inhibit human \u03b2-secretase 1(BACE-1). Each rule starts with 'Calculate....' and don't explain, be short and within 5 wrods.",
+  "bace_big": "Assumed you are an experienced chemist. Please come up with 30 rules that you think are very important to predict if a molecule can inhibit HIV replication. Each rule is either about the structure or property of molecules. Each rule starts with 'Calculate....' and don't explain, be short and within 20 words.",
+  "esol_small": "Assumed you are an experienced chemist. Please come up with 20 rules that you think are very important to predict the water solubility data(log solubility in mols per litre) for a molecule. Each rule starts with 'Calculate....' and don't explain, be short and within 5 words.",
+  "esol_big": "Assumed you are an experienced chemist. Please come up with 30 rules that you think are very important to predict the water solubility data(log solubility in mols per litre) for a molecule. Each rule is either about the structure or property of molecules. Each rule starts with 'Calculate....' and don't explain, be short and within 20 words.",
+  "lipophilicity_small": "Assumed you are an experienced chemist. Please come up with 20 rules that you think are very important to predict octanol/water distribution coefficient(logD at pH 7.4)for a molecule. Each rule starts with 'Calculate....' and don't explain, be short and within 5 words.",
+  "lipophilicity_big": "Assumed you are an experienced chemist. Please come up with 30 rules that you think are very important to predict octanol/water distribution coefficient(logD at pH 7.4) for a molecule. Each rule is either about the structure or property of molecules. Each rule starts with 'Calculate....' and don't explain, be short and within 20 words.",
+  "freesolv_small": "Assumed you are an experienced chemist. Please come up with 20 rules that you think are very important to predict hydration free energy of a molecule in water. Each rule starts with 'Calculate....' and don't explain, be short and within 5 wrods. ",
+  "freesolv_big": "Assumed you are an experienced chemist. Please come up with 30 rules that you think are very important to predict hydration free energy of a molecule in water. Each rule is either about the structure or property of molecules. Each rule starts with 'Calculate....' and don't explain, be short and within 20 words.",
+  "tox21_small": {
+    "nr-ar": "Assumed you are an experienced chemist. Please come up with 20 rules that you think are very important to predict toxicity activity of a molecule against the androgen receptor in the nuclear receptor (NR) signaling pathway. Each rule is either about the structure or property of molecules. Each rule starts with 'Calculate....' and don't explain, be short and within 5 words.",
+    "nr-ar-lbd": "Assumed you are an experienced chemist. Please come up with 20 rules that you think are very important to predict toxicity activity of a molecule against the androgen receptor ligand-binding domain in the nuclear receptor (NR) signaling pathway. Each rule is either about the structure or property of molecules. Each rule starts with 'Calculate....' and don't explain, be short and within 5 words.",
+    "nr-ahr": "Assumed you are an experienced chemist. Please come up with 20 rules that you think are very important to predict toxicity activity of a molecule against the aryl hydrocarbon receptor in the nuclear receptor (NR) signaling pathway. Each rule is either about the structure or property of molecules. Each rule starts with 'Calculate....' and don't explain, be short and within 5 words.",
+    "nr-aromatase": "Assumed you are an experienced chemist. Please come up with 20 rules that you think are very important to predict toxicity activity of a molecule against the aromatase in the nuclear receptor (NR) signaling pathway. Each rule is either about the structure or property of molecules. Each rule starts with 'Calculate....' and don't explain, be short and within 5 words.",
+    "nr-er": "Assumed you are an experienced chemist. Please come up with 20 rules that you think are very important to predict toxicity activity of a molecule against the estrogen receptor in the nuclear receptor (NR) signaling pathway. Each rule is either about the structure or property of molecules. Each rule starts with 'Calculate....' and don't explain, be short and within 5 words.",
+    "nr-er-lbd": "Assumed you are an experienced chemist. Please come up with 20 rules that you think are very important to predict toxicity activity of a molecule against the estrogen receptor ligand-binding domain in the nuclear receptor (NR) signaling pathway. Each rule is either about the structure or property of molecules. Each rule starts with 'Calculate....' and don't explain, be short and within 5 words.",
+    "nr-ppar-gamma": "Assumed you are an experienced chemist. Please come up with 20 rules that you think are very important to predict toxicity activity of a molecule against the peroxisome proliferator activated receptor in the nuclear receptor (NR) signaling pathway. Each rule is either about the structure or property of molecules. Each rule starts with 'Calculate....' and don't explain, be short and within 5 words.",
+    "sr-are": "Assumed you are an experienced chemist. Please come up with 20 rules that you think are very important to predict toxicity activity of a molecule against the nuclear factor (erythroid- derived 2)-like 2 antioxidant responsive element in the stress response (SR) signaling pathway. Each rule is either about the structure or property of molecules. Each rule starts with 'Calculate....' and don't explain, be short and within 5 words.",
+    "sr-atad5": "Assumed you are an experienced chemist. Please come up with 20 rules that you think are very important to predict toxicity activity of a molecule against the genotoxicity indicated by ATAD5 in the stress response (SR) signaling pathway. Each rule is either about the structure or property of molecules. Each rule starts with 'Calculate....' and don't explain, be short and within 5 words.",
+    "sr-hse": "Assumed you are an experienced chemist. Please come up with 20 rules that you think are very important to predict toxicity activity of a molecule against the heat shock factor response element in the stress response (SR) signaling pathway. Each rule is either about the structure or property of molecules. Each rule starts with 'Calculate....' and don't explain, be short and within 5 words.",
+    "sr-mmp": "Assumed you are an experienced chemist. Please come up with 20 rules that you think are very important to predict toxicity activity of a molecule against the mitochondrial membrane potential in the stress response (SR) signaling pathway. Each rule is either about the structure or property of molecules. Each rule starts with 'Calculate....' and don't explain, be short and within 5 words.",
+    "sr-p53": "Assumed you are an experienced chemist. Please come up with 20 rules that you think are very important to predict toxicity activity of a molecule against the DNA damage p53-pathway in the stress response (SR) signaling pathway. Each rule is either about the structure or property of molecules. Each rule starts with 'Calculate....' and don't explain, be short and within 5 words."
+  },
+  "tox21_big": {
+    "nr-ar": "Assumed you are an experienced chemist. Please come up with 30 rules that you think are very important to predict toxicity activity of a molecule against the androgen receptor in the nuclear receptor (NR) signaling pathway. Each rule is either about the structure or property of molecules. Each rule starts with 'Calculate....' and don't explain, be short and within 20 words.",
+    "nr-ar-lbd": "Assumed you are an experienced chemist. Please come up with 30 rules that you think are very important to predict toxicity activity of a molecule against the androgen receptor ligand-binding domain in the nuclear receptor (NR) signaling pathway. Each rule is either about the structure or property of molecules. Each rule starts with 'Calculate....' and don't explain, be short and within 20 words.",
+    "nr-ahr": "Assumed you are an experienced chemist. Please come up with 30 rules that you think are very important to predict toxicity activity of a molecule against the aryl hydrocarbon receptor in the nuclear receptor (NR) signaling pathway. Each rule is either about the structure or property of molecules. Each rule starts with 'Calculate....' and don't explain, be short and within 20 words.",
+    "nr-aromatase": "Assumed you are an experienced chemist. Please come up with 30 rules that you think are very important to predict toxicity activity of a molecule against the aromatase in the nuclear receptor (NR) signaling pathway. Each rule is either about the structure or property of molecules. Each rule starts with 'Calculate....' and don't explain, be short and within 20 words.",
+    "nr-er": "Assumed you are an experienced chemist. Please come up with 30 rules that you think are very important to predict toxicity activity of a molecule against the estrogen receptor in the nuclear receptor (NR) signaling pathway. Each rule is either about the structure or property of molecules. Each rule starts with 'Calculate....' and don't explain, be short and within 20 words.",
+    "nr-er-lbd": "Assumed you are an experienced chemist. Please come up with 30 rules that you think are very important to predict toxicity activity of a molecule against the estrogen receptor ligand-binding domain in the nuclear receptor (NR) signaling pathway. Each rule is either about the structure or property of molecules. Each rule starts with 'Calculate....' and don't explain, be short and within 20 words.",
+    "nr-ppar-gamma": "Assumed you are an experienced chemist. Please come up with 30 rules that you think are very important to predict toxicity activity of a molecule against the peroxisome proliferator activated receptor in the nuclear receptor (NR) signaling pathway. Each rule is either about the structure or property of molecules. Each rule starts with 'Calculate....' and don't explain, be short and within 20 words.",
+    "sr-are": "Assumed you are an experienced chemist. Please come up with 30 rules that you think are very important to predict toxicity activity of a molecule against the nuclear factor (erythroid- derived 2)-like 2 antioxidant responsive element in the stress response (SR) signaling pathway. Each rule is either about the structure or property of molecules. Each rule starts with 'Calculate....' and don't explain, be short and within 20 words.",
+    "sr-atad5": "Assumed you are an experienced chemist. Please come up with 30 rules that you think are very important to predict toxicity activity of a molecule against the genotoxicity indicated by ATAD5 in the stress response (SR) signaling pathway. Each rule is either about the structure or property of molecules. Each rule starts with 'Calculate....' and don't explain, be short and within 20 words.",
+    "sr-hse": "Assumed you are an experienced chemist. Please come up with 30 rules that you think are very important to predict toxicity activity of a molecule against the heat shock factor response element in the stress response (SR) signaling pathway. Each rule is either about the structure or property of molecules. Each rule starts with 'Calculate....' and don't explain, be short and within 20 words.",
+    "sr-mmp": "Assumed you are an experienced chemist. Please come up with 30 rules that you think are very important to predict toxicity activity of a molecule against the mitochondrial membrane potential in the stress response (SR) signaling pathway. Each rule is either about the structure or property of molecules. Each rule starts with 'Calculate....' and don't explain, be short and within 20 words.",
+    "sr-p53": "Assumed you are an experienced chemist. Please come up with 30 rules that you think are very important to predict toxicity activity of a molecule against the DNA damage p53-pathway in the stress response (SR) signaling pathway. Each rule is either about the structure or property of molecules. Each rule starts with 'Calculate....' and don't explain, be short and within 20 words."
+  },
+  "sider_small": {
+    "hepatobiliary disorders": "Assumed you are an experienced chemist. Please come up with 20 rules that you think are very important to predict the toxicity activity of a molecule in causing hepatobiliary disorders. Each rule is either about the structure or property of molecules. Each rule starts with 'Calculate....' and don't explain, be short and within 5 words.",
+    "metabolism and nutrition disorders": "Assumed you are an experienced chemist. Please come up with 20 rules that you think are very important to predict the toxicity activity of a molecule in causing metabolism and nutrition disorders. Each rule is either about the structure or property of molecules. Each rule starts with 'Calculate....' and don't explain, be short and within 5 words.",
+    "product issues": "Assumed you are an experienced chemist. Please come up with 20 rules that you think are very important to predict the toxicity activity of a molecule in causing product issues. Each rule is either about the structure or property of molecules. Each rule starts with 'Calculate....' and don't explain, be short and within 5 words.",
+    "eye disorders": "Assumed you are an experienced chemist. Please come up with 20 rules that you think are very important to predict the toxicity activity of a molecule in causing eye disorders. Each rule is either about the structure or property of molecules. Each rule starts with 'Calculate....' and don't explain, be short and within 5 words.",
+    "investigations": "Assumed you are an experienced chemist. Please come up with 20 rules that you think are very important to predict the toxicity activity of a molecule in causing investigations. Each rule is either about the structure or property of molecules. Each rule starts with 'Calculate....' and don't explain, be short and within 5 words.",
+    "musculoskeletal and connective tissue disorders": "Assumed you are an experienced chemist. Please come up with 20 rules that you think are very important to predict the toxicity activity of a molecule in causing musculoskeletal and connective tissue disorders. Each rule is either about the structure or property of molecules. Each rule starts with 'Calculate....' and don't explain, be short and within 5 words.",
+    "gastrointestinal disorders": "Assumed you are an experienced chemist. Please come up with 20 rules that you think are very important to predict the toxicity activity of a molecule in causing gastrointestinal disorders. Each rule is either about the structure or property of molecules. Each rule starts with 'Calculate....' and don't explain, be short and within 5 words.",
+    "social circumstances": "Assumed you are an experienced chemist. Please come up with 20 rules that you think are very important to predict the toxicity activity of a molecule in causing social circumstances. Each rule is either about the structure or property of molecules. Each rule starts with 'Calculate....' and don't explain, be short and within 5 words.",
+    "immune system disorders": "Assumed you are an experienced chemist. Please come up with 20 rules that you think are very important to predict the toxicity activity of a molecule in causing immune system disorders. Each rule is either about the structure or property of molecules. Each rule starts with 'Calculate....' and don't explain, be short and within 5 words.",
+    "reproductive system and breast disorders": "Assumed you are an experienced chemist. Please come up with 20 rules that you think are very important to predict the toxicity activity of a molecule in causing reproductive system and breast disorders. Each rule is either about the structure or property of molecules. Each rule starts with 'Calculate....' and don't explain, be short and within 5 words.",
+    "neoplasms benign, malignant and unspecified (incl cysts and polyps)": "Assumed you are an experienced chemist. Please come up with 20 rules that you think are very important to predict the toxicity activity of a molecule in causing neoplasms benign, malignant and unspecified (incl cysts and polyps). Each rule is either about the structure or property of molecules. Each rule starts with 'Calculate....' and don't explain, be short and within 5 words.",
+    "general disorders and administration site conditions": "Assumed you are an experienced chemist. Please come up with 20 rules that you think are very important to predict the toxicity activity of a molecule in causing general disorders and administration site conditions. Each rule is either about the structure or property of molecules. Each rule starts with 'Calculate....' and don't explain, be short and within 5 words.",
+    "endocrine disorders": "Assumed you are an experienced chemist. Please come up with 20 rules that you think are very important to predict the toxicity activity of a molecule in causing endocrine disorders. Each rule is either about the structure or property of molecules. Each rule starts with 'Calculate....' and don't explain, be short and within 5 words.",
+    "surgical and medical procedures": "Assumed you are an experienced chemist. Please come up with 20 rules that you think are very important to predict the toxicity activity of a molecule in causing surgical and medical procedures. Each rule is either about the structure or property of molecules. Each rule starts with 'Calculate....' and don't explain, be short and within 5 words.",
+    "vascular disorders": "Assumed you are an experienced chemist. Please come up with 20 rules that you think are very important to predict the toxicity activity of a molecule in causing vascular disorders. Each rule is either about the structure or property of molecules. Each rule starts with 'Calculate....' and don't explain, be short and within 5 words.",
+    "blood and lymphatic system disorders": "Assumed you are an experienced chemist. Please come up with 20 rules that you think are very important to predict the toxicity activity of a molecule in causing blood and lymphatic system disorders. Each rule is either about the structure or property of molecules. Each rule starts with 'Calculate....' and don't explain, be short and within 5 words.",
+    "skin and subcutaneous tissue disorders": "Assumed you are an experienced chemist. Please come up with 20 rules that you think are very important to predict the toxicity activity of a molecule in causing skin and subcutaneous tissue disorders. Each rule is either about the structure or property of molecules. Each rule starts with 'Calculate....' and don't explain, be short and within 5 words.",
+    "congenital, familial and genetic disorders": "Assumed you are an experienced chemist. Please come up with 20 rules that you think are very important to predict the toxicity activity of a molecule in causing congenital, familial and genetic disorders. Each rule is either about the structure or property of molecules. Each rule starts with 'Calculate....' and don't explain, be short and within 5 words.",
+    "infections and infestations": "Assumed you are an experienced chemist. Please come up with 20 rules that you think are very important to predict the toxicity activity of a molecule in causing infections and infestations. Each rule is either about the structure or property of molecules. Each rule starts with 'Calculate....' and don't explain, be short and within 5 words.",
+    "respiratory, thoracic and mediastinal disorders": "Assumed you are an experienced chemist. Please come up with 20 rules that you think are very important to predict the toxicity activity of a molecule in causing respiratory, thoracic and mediastinal disorders. Each rule is either about the structure or property of molecules. Each rule starts with 'Calculate....' and don't explain, be short and within 5 words.",
+    "psychiatric disorders": "Assumed you are an experienced chemist. Please come up with 20 rules that you think are very important to predict the toxicity activity of a molecule in causing psychiatric disorders. Each rule is either about the structure or property of molecules. Each rule starts with 'Calculate....' and don't explain, be short and within 5 words.",
+    "renal and urinary disorders": "Assumed you are an experienced chemist. Please come up with 20 rules that you think are very important to predict the toxicity activity of a molecule in causing renal and urinary disorders. Each rule is either about the structure or property of molecules. Each rule starts with 'Calculate....' and don't explain, be short and within 5 words.",
+    "pregnancy, puerperium and perinatal conditions": "Assumed you are an experienced chemist. Please come up with 20 rules that you think are very important to predict the toxicity activity of a molecule in causing pregnancy, puerperium and perinatal conditions. Each rule is either about the structure or property of molecules. Each rule starts with 'Calculate....' and don't explain, be short and within 5 words.",
+    "ear and labyrinth disorders": "Assumed you are an experienced chemist. Please come up with 20 rules that you think are very important to predict the toxicity activity of a molecule in causing ear and labyrinth disorders. Each rule is either about the structure or property of molecules. Each rule starts with 'Calculate....' and don't explain, be short and within 5 words.",
+    "cardiac disorders": "Assumed you are an experienced chemist. Please come up with 20 rules that you think are very important to predict the toxicity activity of a molecule in causing cardiac disorders. Each rule is either about the structure or property of molecules. Each rule starts with 'Calculate....' and don't explain, be short and within 5 words.",
+    "nervous system disorders": "Assumed you are an experienced chemist. Please come up with 20 rules that you think are very important to predict the toxicity activity of a molecule in causing nervous system disorders. Each rule is either about the structure or property of molecules. Each rule starts with 'Calculate....' and don't explain, be short and within 5 words.",
+    "injury, poisoning and procedural complications": "Assumed you are an experienced chemist. Please come up with 20 rules that you think are very important to predict the toxicity activity of a molecule in causing injury, poisoning and procedural complications. Each rule is either about the structure or property of molecules. Each rule starts with 'Calculate....' and don't explain, be short and within 5 words."
+  },
+  "sider_big": {
+    "hepatobiliary disorders": "Assumed you are an experienced chemist. Please come up with 30 rules that you think are very important to predict the toxicity activity of a molecule in causing hepatobiliary disorders. Each rule is either about the structure or property of molecules. Each rule starts with 'Calculate....' and don't explain, be short and within 20 words.",
+    "metabolism and nutrition disorders": "Assumed you are an experienced chemist. Please come up with 30 rules that you think are very important to predict the toxicity activity of a molecule in causing metabolism and nutrition disorders. Each rule is either about the structure or property of molecules. Each rule starts with 'Calculate....' and don't explain, be short and within 20 words.",
+    "product issues": "Assumed you are an experienced chemist. Please come up with 30 rules that you think are very important to predict the toxicity activity of a molecule in causing product issues. Each rule is either about the structure or property of molecules. Each rule starts with 'Calculate....' and don't explain, be short and within 20 words.",
+    "eye disorders": "Assumed you are an experienced chemist. Please come up with 30 rules that you think are very important to predict the toxicity activity of a molecule in causing eye disorders. Each rule is either about the structure or property of molecules. Each rule starts with 'Calculate....' and don't explain, be short and within 20 words.",
+    "investigations": "Assumed you are an experienced chemist. Please come up with 30 rules that you think are very important to predict the toxicity activity of a molecule in causing investigations. Each rule is either about the structure or property of molecules. Each rule starts with 'Calculate....' and don't explain, be short and within 20 words.",
+    "musculoskeletal and connective tissue disorders": "Assumed you are an experienced chemist. Please come up with 30 rules that you think are very important to predict the toxicity activity of a molecule in causing musculoskeletal and connective tissue disorders. Each rule is either about the structure or property of molecules. Each rule starts with 'Calculate....' and don't explain, be short and within 20 words.",
+    "gastrointestinal disorders": "Assumed you are an experienced chemist. Please come up with 30 rules that you think are very important to predict the toxicity activity of a molecule in causing gastrointestinal disorders. Each rule is either about the structure or property of molecules. Each rule starts with 'Calculate....' and don't explain, be short and within 20 words.",
+    "social circumstances": "Assumed you are an experienced chemist. Please come up with 30 rules that you think are very important to predict the toxicity activity of a molecule in causing social circumstances. Each rule is either about the structure or property of molecules. Each rule starts with 'Calculate....' and don't explain, be short and within 20 words.",
+    "immune system disorders": "Assumed you are an experienced chemist. Please come up with 30 rules that you think are very important to predict the toxicity activity of a molecule in causing immune system disorders. Each rule is either about the structure or property of molecules. Each rule starts with 'Calculate....' and don't explain, be short and within 20 words.",
+    "reproductive system and breast disorders": "Assumed you are an experienced chemist. Please come up with 30 rules that you think are very important to predict the toxicity activity of a molecule in causing reproductive system and breast disorders. Each rule is either about the structure or property of molecules. Each rule starts with 'Calculate....' and don't explain, be short and within 20 words.",
+    "neoplasms benign, malignant and unspecified (incl cysts and polyps)": "Assumed you are an experienced chemist. Please come up with 30 rules that you think are very important to predict the toxicity activity of a molecule in causing neoplasms benign, malignant and unspecified (incl cysts and polyps). Each rule is either about the structure or property of molecules. Each rule starts with 'Calculate....' and don't explain, be short and within 20 words.",
+    "general disorders and administration site conditions": "Assumed you are an experienced chemist. Please come up with 30 rules that you think are very important to predict the toxicity activity of a molecule in causing general disorders and administration site conditions. Each rule is either about the structure or property of molecules. Each rule starts with 'Calculate....' and don't explain, be short and within 20 words.",
+    "endocrine disorders": "Assumed you are an experienced chemist. Please come up with 30 rules that you think are very important to predict the toxicity activity of a molecule in causing endocrine disorders. Each rule is either about the structure or property of molecules. Each rule starts with 'Calculate....' and don't explain, be short and within 20 words.",
+    "surgical and medical procedures": "Assumed you are an experienced chemist. Please come up with 30 rules that you think are very important to predict the toxicity activity of a molecule in causing surgical and medical procedures. Each rule is either about the structure or property of molecules. Each rule starts with 'Calculate....' and don't explain, be short and within 20 words.",
+    "vascular disorders": "Assumed you are an experienced chemist. Please come up with 30 rules that you think are very important to predict the toxicity activity of a molecule in causing vascular disorders. Each rule is either about the structure or property of molecules. Each rule starts with 'Calculate....' and don't explain, be short and within 20 words.",
+    "blood and lymphatic system disorders": "Assumed you are an experienced chemist. Please come up with 30 rules that you think are very important to predict the toxicity activity of a molecule in causing blood and lymphatic system disorders. Each rule is either about the structure or property of molecules. Each rule starts with 'Calculate....' and don't explain, be short and within 20 words.",
+    "skin and subcutaneous tissue disorders": "Assumed you are an experienced chemist. Please come up with 30 rules that you think are very important to predict the toxicity activity of a molecule in causing skin and subcutaneous tissue disorders. Each rule is either about the structure or property of molecules. Each rule starts with 'Calculate....' and don't explain, be short and within 20 words.",
+    "congenital, familial and genetic disorders": "Assumed you are an experienced chemist. Please come up with 30 rules that you think are very important to predict the toxicity activity of a molecule in causing congenital, familial and genetic disorders. Each rule is either about the structure or property of molecules. Each rule starts with 'Calculate....' and don't explain, be short and within 20 words.",
+    "infections and infestations": "Assumed you are an experienced chemist. Please come up with 30 rules that you think are very important to predict the toxicity activity of a molecule in causing infections and infestations. Each rule is either about the structure or property of molecules. Each rule starts with 'Calculate....' and don't explain, be short and within 20 words.",
+    "respiratory, thoracic and mediastinal disorders": "Assumed you are an experienced chemist. Please come up with 30 rules that you think are very important to predict the toxicity activity of a molecule in causing respiratory, thoracic and mediastinal disorders. Each rule is either about the structure or property of molecules. Each rule starts with 'Calculate....' and don't explain, be short and within 20 words.",
+    "psychiatric disorders": "Assumed you are an experienced chemist. Please come up with 30 rules that you think are very important to predict the toxicity activity of a molecule in causing psychiatric disorders. Each rule is either about the structure or property of molecules. Each rule starts with 'Calculate....' and don't explain, be short and within 20 words.",
+    "renal and urinary disorders": "Assumed you are an experienced chemist. Please come up with 30 rules that you think are very important to predict the toxicity activity of a molecule in causing renal and urinary disorders. Each rule is either about the structure or property of molecules. Each rule starts with 'Calculate....' and don't explain, be short and within 20 words.",
+    "pregnancy, puerperium and perinatal conditions": "Assumed you are an experienced chemist. Please come up with 30 rules that you think are very important to predict the toxicity activity of a molecule in causing pregnancy, puerperium and perinatal conditions. Each rule is either about the structure or property of molecules. Each rule starts with 'Calculate....' and don't explain, be short and within 20 words.",
+    "ear and labyrinth disorders": "Assumed you are an experienced chemist. Please come up with 30 rules that you think are very important to predict the toxicity activity of a molecule in causing ear and labyrinth disorders. Each rule is either about the structure or property of molecules. Each rule starts with 'Calculate....' and don't explain, be short and within 20 words.",
+    "cardiac disorders": "Assumed you are an experienced chemist. Please come up with 30 rules that you think are very important to predict the toxicity activity of a molecule in causing cardiac disorders. Each rule is either about the structure or property of molecules. Each rule starts with 'Calculate....' and don't explain, be short and within 20 words.",
+    "nervous system disorders": "Assumed you are an experienced chemist. Please come up with 30 rules that you think are very important to predict the toxicity activity of a molecule in causing nervous system disorders. Each rule is either about the structure or property of molecules. Each rule starts with 'Calculate....' and don't explain, be short and within 20 words.",
+    "injury, poisoning and procedural complications": "Assumed you are an experienced chemist. Please come up with 30 rules that you think are very important to predict the toxicity activity of a molecule in causing injury, poisoning and procedural complications. Each rule is either about the structure or property of molecules. Each rule starts with 'Calculate....' and don't explain, be short and within 20 words."
+  },
+  "mu_small": "Assume you are an experienced chemist. please come up with 20 rules that you think are very important to predict dipole moment (Mu) of a molecule. Each rule is either about the structure or property of molecules without access to 3D information. and should be short (no more than 15 words). Each rule needs to be very specific. please start with 'The list of rules are....'.",
+  "alpha_small": "Assume you are an experienced chemist. please come up with 20 rules that you think are very important to predict Isotropic polarizability of a molecule. Each rule is either about the structure or property of molecules without access to 3D information. and should be short (no more than 15 words). Each rule needs to be very specific. please start with 'The list of rules are....'.",
+  "R^2_small": "Assume you are an experienced chemist. please come up with 20 rules that you think are very important to predict electronic spatial extent (R2) of a molecule. Each rule is either about the structure or property of molecules without access to 3D information. and should be short (no more than 15 words). Each rule needs to be very specific. please start with 'The list of rules are....'.",
+  "epsilon_HOMO_small": "Assume you are an experienced chemist. please come up with 20 rules that you think are very important to predict Highest occupied molecular orbital (HOMO) energy of a molecule. Each rule is either about the structure or property of molecules without access to 3D information. and should be short (no more than 15 words). Each rule needs to be very specific. please start with 'The list of rules are....'.",
+  "epsilon_LUMO_small": "Assume you are an experienced chemist. please come up with 20 rules that you think are very important to predict Lowest Unoccupied Molecular Orbital (LUMO) energy of a molecule. Each rule is either about the structure or property of molecules without access to 3D information. and should be short (no more than 15 words). Each rule needs to be very specific. please start with 'The list of rules are....'.",
+  "Delta_epsilon_small": "Assume you are an experienced chemist. please come up with 20 rules that you think are very important to predict HUMO-LUMO gap of a molecule. Each rule is either about the structure or property of molecules without access to 3D information. and should be short (no more than 15 words). Each rule needs to be very specific. please start with 'The list of rules are....'.",
+  "ZPVE_small": "Assume you are an experienced chemist. please come up with 20 rules that you think are very important to predict Zero-Point Vibrational Energy (ZPVE) of a molecule. Each rule is either about the structure or property of molecules without access to 3D information. and should be short (no more than 15 words). Each rule needs to be very specific. please start with 'The list of rules are....'.",
+  "U_0_small": "Assume you are an experienced chemist. please come up with 20 rules that you think are very important to predict U0 refers to the internal energy at absolute zero temperature (0 Kelvin) of a molecule. Each rule is either about the structure or property of molecules without access to 3D information. and should be short (no more than 15 words). Each rule needs to be very specific. please start with 'The list of rules are....'.",
+  "U_small": "Assume you are an experienced chemist. please come up with 20 rules that you think are very important to predict U (the internal energy of a molecule at a specific temperature, specifically at 298.15 Kelvin (approximately room temperature) of a molecule. Each rule is either about the structure or property of molecules without access to 3D information. and should be short (no more than 15 words). Each rule needs to be very specific. please start with 'The list of rules are....'.",
+  "H_small": "Assume you are an experienced chemist. please come up with 20 rules that you think are very important to predict H, the enthalpy of the molecule at a specific temperature, specifically 298.15 Kelvin (approximately room temperature) of a molecule. Each rule is either about the structure or property of molecules without access to 3D information. and should be short (no more than 15 words). Each rule needs to be very specific. please start with 'The list of rules are....'.",
+  "G_small": "Assume you are an experienced chemist. please come up with 20 rules that you think are very important to predict G, Gibbs free energy of the molecule at a specific temperature, specifically 298.15 Kelvin (approximately room temperature) of a molecule. Each rule is either about the structure or property of molecules without access to 3D information. and should be short (no more than 15 words). Each rule needs to be very specific. please start with 'The list of rules are....'.",
+  "c_v_small": "Assume you are an experienced chemist. please come up with 20 rules that you think are very important to predict Cv, the heat capacity at constant volume of a molecule. Each rule is either about the structure or property of molecules without access to 3D information. and should be short (no more than 15 words). Each rule needs to be very specific. please start with 'The list of rules are....'.",
+  "mu_big": "Assume you are an experienced chemist. please come up with 50 rules that you think are very important to predict dipole moment (Mu) of a molecule. Each rule is either about the structure or property of molecules without access to 3D information. and should be short (no more than 15 words). Each rule needs to be very specific. please start with 'The list of rules are....'.",
+  "alpha_big": "Assume you are an experienced chemist. please come up with 50 rules that you think are very important to predict Isotropic polarizability of a molecule. Each rule is either about the structure or property of molecules without access to 3D information. and should be short (no more than 15 words). Each rule needs to be very specific. please start with 'The list of rules are....'.",
+  "R^2_big": "Assume you are an experienced chemist. please come up with 50 rules that you think are very important to predict electronic spatial extent (R2) of a molecule. Each rule is either about the structure or property of molecules without access to 3D information. and should be short (no more than 15 words). Each rule needs to be very specific. please start with 'The list of rules are....'.",
+  "epsilon_HOMO_big": "Assume you are an experienced chemist. please come up with 50 rules that you think are very important to predict Highest occupied molecular orbital (HOMO) energy of a molecule. Each rule is either about the structure or property of molecules without access to 3D information. and should be short (no more than 15 words). Each rule needs to be very specific. please start with 'The list of rules are....'.",
+  "epsilon_LUMO_big": "Assume you are an experienced chemist. please come up with 50 rules that you think are very important to predict Lowest Unoccupied Molecular Orbital (LUMO) energy of a molecule. Each rule is either about the structure or property of molecules without access to 3D information. and should be short (no more than 15 words). Each rule needs to be very specific. please start with 'The list of rules are....'.",
+  "Delta_epsilon_big": "Assume you are an experienced chemist. please come up with 50 rules that you think are very important to predict HUMO-LUMO gap of a molecule. Each rule is either about the structure or property of molecules without access to 3D information. and should be short (no more than 15 words). Each rule needs to be very specific. please start with 'The list of rules are....'.",
+  "ZPVE_big": "Assume you are an experienced chemist. please come up with 50 rules that you think are very important to predict Zero-Point Vibrational Energy (ZPVE) of a molecule. Each rule is either about the structure or property of molecules without access to 3D information. and should be short (no more than 15 words). Each rule needs to be very specific. please start with 'The list of rules are....'.",
+  "U_0_big": "Assume you are an experienced chemist. please come up with 50 rules that you think are very important to predict U0 refers to the internal energy at absolute zero temperature (0 Kelvin) of a molecule. Each rule is either about the structure or property of molecules without access to 3D information. and should be short (no more than 15 words). Each rule needs to be very specific. please start with 'The list of rules are....'.",
+  "U_big": "Assume you are an experienced chemist. please come up with 50 rules that you think are very important to predict U (the internal energy of a molecule at a specific temperature, specifically at 298.15 Kelvin (approximately room temperature) of a molecule. Each rule is either about the structure or property of molecules without access to 3D information. and should be short (no more than 15 words). Each rule needs to be very specific. please start with 'The list of rules are....'.",
+  "H_big": "Assume you are an experienced chemist. please come up with 50 rules that you think are very important to predict H, the enthalpy of the molecule at a specific temperature, specifically 298.15 Kelvin (approximately room temperature) of a molecule. Each rule is either about the structure or property of molecules without access to 3D information. and should be short (no more than 15 words). Each rule needs to be very specific. please start with 'The list of rules are....'.",
+  "G_big": "Assume you are an experienced chemist. please come up with 50 rules that you think are very important to predict G, Gibbs free energy of the molecule at a specific temperature, specifically 298.15 Kelvin (approximately room temperature) of a molecule. Each rule is either about the structure or property of molecules without access to 3D information. and should be short (no more than 15 words). Each rule needs to be very specific. please start with 'The list of rules are....'.",
+  "c_v_big": "Assume you are an experienced chemist. please come up with 50 rules that you think are very important to predict Cv, the heat capacity at constant volume of a molecule. Each rule is either about the structure or property of molecules without access to 3D information. and should be short (no more than 15 words). Each rule needs to be very specific. please start with 'The list of rules are....'."
+}
+
+
+================================================================================
+README FILES
+================================================================================
+
+
+────────────────────────────────────────────────────────────────────────────────
+FILE: README.md
+────────────────────────────────────────────────────────────────────────────────
+
+# Large Language Model for Scientific Discovery (LLM4SD)
+LLM4SD is an open-source initiative that aims to leverage large language models for scientific discovery. We have now **released the complete code** :satisfied:.
+
+## Code Description
+
+### QuickStart:
+:star2: **First**, requirements are shown in the **requirements.txt**. Please use the requirements.txt to create the environment for running LLM4SD.
+
+:star2: **Second**, please **put your Openai API key** in the **bash file** before you run the bash file. The Openai API will be used to call GPT-4 to conduct text summarisation for knowledge inference information and automatic code generation.
+
+To run tasks for ["bbbp" "bace" "clintox" "esol" "freesolv" "hiv" "lipophilicity"]. Please run:
+```
+bash run_others.sh
+```
+
+To run tasks for "Tox21" and "Sider". Please run:
+```
+bash run_tox21.sh
+```
+
+```
+bash run_sider.sh
+```
+
+To run tasks for "Qm9". Please run:
+```
+bash run_qm9.sh
+```
+
+### The Process of LLM4SD Code Pipeline:
+In the bash file, the LLM4SD is conducted in the following process:
+
+
+👉: "**Knowledge synthesize** from the literature", this step will call python synthesize.py
+The synthesized rules are stored under the prior_knowledge folder.
+
+👉: "**Knowledge inference** from data", this step will call python inference.py
+The inferred rules are stored under the data_knowledge folder.
+
+👉: "**Inferred Knowledge Summarization**", this step will call python summarize_rules.py
+The summarized rules are stored under the summarized_inference_rules folder. --> The purpose of this step is to drop duplicate rules.
+
+👉: "**Automatic Code Generation & Evaluation**", this step will call python auto_gen_and_eval.py
+This step will automatically generate the code using GPT-4 and run experiments to get the model performance. Human experts can review the code before usage. However, even with automatic code generation and direct evaluation, the code achieves pretty much the same performance.
+
+**📓Notes:** We have also provided **an advanced automatic code generation tool** based on the newly released **OpenAI Assistant**. If you are interested in trying the assistant version of code generation, please check out the "code_gen.py" and "eval.py" files in the folder "LLM4SD-gpt4-demo".
+
+PS: To obtain an explanation, you can use the information provided by the trained interpretable model and structure a prompt to let an LLM explain the result as shown in the paper.
+
+### Direct Evaluation:
+A direct evaluation of the generated code of a specific task. You can run:
+```
+python eval.py --dataset ${dataset} --subtask "{subtask_name}" --model ${model_name} --knowledge_type ${knowledge_type} [if evaluating inference code or combined code specify --num_samples ${number of responses during inference}]
+```
+
+A direct evaluation of all generated code in all tasks. You can run:
+```
+bash eval_code.sh
+```
+
+## Architecture of LLM4SD
+
+
+<div align="center">
+
+<img width="843" alt="image" src="https://github.com/zyzisastudyreallyhardguy/LLM4SD/assets/75228223/cbfc09d3-ac63-4889-a15d-5471439e1e70">
+
+</div>
+
+## Web-based application developed based on LLM4SD (Will be released soon)
+
+### **Comments are welcome to help us improve the web-based application:exclamation::exclamation::exclamation:**
+
+#### 1.Knowledge Synthesis (Derive Knowledge from Scientific Literature) ##
+<div align="center">
+<img width="843" alt="image" src="https://github.com/zyzisastudyreallyhardguy/LLM4SD/assets/75228223/4c187835-72ea-477e-be57-0030f41a552f">
+<img width="843" alt="image" src="https://github.com/zyzisastudyreallyhardguy/LLM4SD/assets/75228223/04e29487-6fdc-4a08-b064-e159f3e76c60">
+</div>
+
+#### 2.Knowledge Inference (Derive Knowledge from Analyzing Scientific Data) ##
+<div align="center">
+<img width="843" alt="image" src="https://github.com/zyzisastudyreallyhardguy/LLM4SD/assets/75228223/46d15716-c294-4c60-8cc1-47235f1a32d2">
+<img width="843" alt="image" src="https://github.com/zyzisastudyreallyhardguy/LLM4SD/assets/75228223/f404d5e5-6f34-4c7f-8f53-8ad9274f7cd0">
+</div>
+
+#### 3.Prediction with Explanation (Explaining how the Prediction is derived) ##
+<div align="center">
+<img width="843" alt="image" src="https://github.com/zyzisastudyreallyhardguy/LLM4SD/assets/75228223/5bc95560-b53a-44e4-b478-3ad1b901f61b">
+<img width="600" alt="image" src="https://github.com/zyzisastudyreallyhardguy/LLM4SD/assets/75228223/707c6585-592a-4e1c-9fd6-22e73ca313a9">
+</div>

@@ -1,0 +1,35 @@
+task name: bbbp
+Response from model: 
+1. Calculate molecular weight; lower than 450 Da often indicates BBB permeability.  
+2. Calculate lipophilicity; log P greater than 1 enhances BBB penetration.  
+3. Calculate hydrogen bond donors; fewer than 3 is favorable for BBB permeability.  
+4. Calculate hydrogen bond acceptors; fewer than 7 is preferable for BBB penetration.  
+5. Calculate polar surface area; less than 60 Å² is associated with BBB permeability.  
+6. Calculate the number of rotatable bonds; fewer than 10 is advantageous for BBB access.  
+7. Calculate the presence of aromatic rings; more rings can enhance BBB permeability.  
+8. Calculate the presence of basic nitrogen; tertiary amines are often better absorbed.  
+9. Calculate the overall charge at physiological pH; neutral molecules are more likely to cross.  
+10. Calculate the presence of functional groups; less steric hindrance favors BBB permeability.  
+11. Calculate the degree of saturation; unsaturated bonds may enhance BBB penetration.  
+12. Calculate molecular flexibility; more flexible molecules can navigate through BBB more easily.  
+13. Calculate the presence of specific transport substrates; known substrates can enhance uptake.  
+14. Calculate the presence of large polar groups; avoid them for better BBB permeability.  
+15. Calculate the pKa; compounds with pKa close to physiological pH are more likely to cross.  
+16. Calculate the presence of small cyclic structures; they often improve BBB penetration.  
+17. Calculate the number of fused rings; more fused rings can enhance lipophilicity.  
+18. Calculate the presence of halogens; they can influence lipophilicity and permeability.  
+19. Calculate the molecular symmetry; symmetrical molecules may have better permeability profiles.  
+20. Calculate the presence of esters or amides; they can improve membrane permeability.  
+21. Calculate the electronic distribution; more even distribution can favor BBB crossing.  
+22. Calculate the presence of polar substituents; fewer polar groups enhance permeability.  
+23. Calculate the molecular shape; elongated shapes may hinder BBB penetration.  
+24. Calculate the presence of specific transporter recognition; known transporters can aid in permeability.  
+25. Calculate the viscosity of the compound; lower viscosity may facilitate BBB crossing.  
+26. Calculate the solubility in lipids; higher lipid solubility often correlates with BBB permeability.  
+27. Calculate the presence of charged groups; avoid permanent charges for better permeability.  
+28. Calculate the interaction with efflux transporters; minimize interaction to enhance BBB penetration.  
+29. Calculate the number of heavy atoms; fewer heavy atoms can favor permeability.  
+30. Calculate the presence of specific pharmacophores; known pharmacophores can enhance BBB crossing potential.
+
+================================
+

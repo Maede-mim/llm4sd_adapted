@@ -1,0 +1,130 @@
+def rule1_logP(mol):
+    return rdMolDescriptors.CalcCrippenDescriptors(mol)[0]  # logP is the first element
+
+def rule2_rotatable_bonds(mol):
+    return rdMolDescriptors.CalcNumRotatableBonds(mol)
+
+def rule3_molecular_weight(mol):
+    return rdMolDescriptors.CalcExactMolWt(mol)
+
+def rule4_hb_donors(mol):
+    return rdMolDescriptors.CalcNumHBD(mol)
+
+def rule4_hb_acceptors(mol):
+    return rdMolDescriptors.CalcNumHBA(mol)
+
+def rule5_reactive_groups(mol):
+    # This is a placeholder function. You would need to define what constitutes a reactive group.
+    # For example, counting specific functional groups could be implemented here.
+    reactive_groups = ['C=O', 'C#N', 'C=C', 'N=O']  # Example reactive groups
+    count = 0
+    for group in reactive_groups:
+        if mol.HasSubstructMatch(Chem.MolFromSmarts(group)):
+            count += 1
+    return count
+
+def rule6_qsar_reactivity(mol):
+    # This is a placeholder function. You would need to implement a QSAR model or use an existing one.
+    # For demonstration, we will return a dummy value.
+    return 0  # Replace with actual QSAR model calculation
+
+def rule12345_num_rings(mol):
+    return rdMolDescriptors.CalcNumRings(mol)
+
+def rule67890_tpsa(mol):
+    return rdMolDescriptors.CalcTPSA(mol)
+
+def rule111213_num_halogens(mol):
+    halogens = ['F', 'Cl', 'Br', 'I']
+    return sum(1 for atom in mol.GetAtoms() if atom.GetSymbol() in halogens)
+
+def rule141516_num_heavy_metals(mol):
+    heavy_metals = ['Pb', 'Hg', 'Cd', 'As', 'Cr', 'Ni', 'Co', 'Cu', 'Zn']
+    return sum(1 for atom in mol.GetAtoms() if atom.GetSymbol() in heavy_metals)
+
+def rule171819_pKa(mol):
+    # Placeholder: In practice, you would need a method to estimate pKa
+    return 0  # Replace with actual pKa calculation if available
+
+
+
+def rule232425_lipophilic_efficiency(mol):
+    logP = Descriptors.MolLogP(mol)
+    pIC50 = 0  # Placeholder for pIC50, replace with actual value if available
+    return pIC50 - logP
+
+
+
+def rule293031_num_metabolites(mol):
+    # Placeholder: In practice, you would need a method to estimate potential metabolites
+    return 0  # Replace with actual metabolite calculation if available
+
+def rule12345_toxicophores(mol):
+    # Placeholder for actual toxicophore detection logic
+    toxicophores = ['C(=O)N', 'C(=O)O']  # Example toxicophores
+    return sum(1 for tp in toxicophores if mol.HasSubstructMatch(Chem.MolFromSmarts(tp)))
+
+def rule67890_binding_affinity(mol):
+    # Placeholder for actual binding affinity calculation
+    # This is a mock value; in practice, you would use docking software or a database
+    return -7.5  # Example binding affinity in kcal/mol
+
+def rule111213_solubility(mol):
+    # Placeholder for actual solubility calculation
+    return Descriptors.MolLogP(mol)  # Using LogP as a proxy for solubility
+
+def rule141516_docking_scores(mol):
+    # Placeholder for actual docking score calculation
+    return -8.0  # Example docking score in kcal/mol
+
+def rule171819_electron_density(mol):
+    # Placeholder for actual electron density calculation
+    return Descriptors.NumValenceElectrons(mol)  # Example metric
+
+def rule202122_stability(mol):
+    # Placeholder for actual stability calculation
+    return 1.0  # Example stability score
+
+def rule232425_allergens(mol):
+    # Placeholder for actual allergen detection logic
+    allergens = ['C1=CC=CC=C1', 'C1=CC(=C(C=C1)O)O']  # Example allergenic structures
+    return sum(1 for al in allergens if mol.HasSubstructMatch(Chem.MolFromSmarts(al)))
+
+def rule262728_half_life(mol):
+    # Placeholder for actual half-life calculation
+    return 12.0  # Example half-life in hours
+
+def rule293031_soft_spots(mol):
+    # Placeholder for actual soft spot detection logic
+    soft_spots = ['C(=O)N', 'C(=O)O']  # Example soft spots
+    return sum(1 for sp in soft_spots if mol.HasSubstructMatch(Chem.MolFromSmarts(sp)))
+
+def rule25_molecular_dynamics_simulation(mol):
+    # Placeholder for actual MD simulation calculation
+    # Returning a dummy value for demonstration purposes
+    return 1.0  # Replace with actual calculation
+
+def rule26_structural_alerts_carcinogenicity(mol):
+    # Placeholder for actual structural alert calculation
+    # Returning a dummy value for demonstration purposes
+    return 0.0  # Replace with actual calculation
+
+def rule27_oxidative_stress_potential(mol):
+    # Placeholder for actual oxidative stress calculation
+    # Returning a dummy value for demonstration purposes
+    return 0.5  # Replace with actual calculation
+
+def rule28_enzyme_inhibition_potential(mol):
+    # Placeholder for actual enzyme inhibition calculation
+    # Returning a dummy value for demonstration purposes
+    return 2.0  # Replace with actual calculation
+
+def rule29_oral_bioavailability(mol):
+    # Placeholder for actual oral bioavailability calculation
+    # Returning a dummy value for demonstration purposes
+    return 0.75  # Replace with actual calculation
+
+def rule30_interaction_potential(mol):
+    # Placeholder for actual interaction potential calculation
+    # Returning a dummy value for demonstration purposes
+    return 1.5  # Replace with actual calculation

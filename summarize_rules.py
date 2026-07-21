@@ -2,16 +2,21 @@ import time
 import openai
 import tiktoken
 import os
+import sys
 import argparse
 
+sys.stdout.reconfigure(encoding='utf-8')
 
-def query(message, api_key, model="gpt-4-turbo"):
+
+def query(message, api_key, api_base, model="gpt-4-turbo", max_tokens_response=4096):
     openai.api_key = api_key
+    openai.api_base = api_base
     while True:
         try:
             response = openai.ChatCompletion.create(
                 model=model,
                 messages=[{"role": "user", "content": message}],
+                max_tokens=max_tokens_response,
                 request_timeout=180,
             )
             result = response["choices"][0]["message"]["content"].strip()
@@ -35,7 +40,8 @@ def num_tokens_from_message(path_string, model='gpt-4-turbo'):
     elif "gpt-4" in model:
         tokens_per_message = 3  # every reply is primed with <|start|>assistant<|message|>
     else:
-        raise NotImplementedError(f"num_tokens_from_messages() is not implemented for model {model}.")
+        # Generic fallback for any other model name (e.g. avalai-hosted models)
+        tokens_per_message = 3
     num_tokens = 0
     for message in messages:
         num_tokens += tokens_per_message
@@ -45,8 +51,13 @@ def num_tokens_from_message(path_string, model='gpt-4-turbo'):
     return num_tokens
 
 
-def get_token_limit(model='gpt-4-turbo'):
+def get_token_limit(model='gpt-4-turbo', max_input_tokens_override=None):
     """Returns the token limitation of provided model"""
+    if max_input_tokens_override is not None:
+        # Allows forcing smaller input chunks (mirrors the original paper's chunking
+        # behavior for smaller-context models like gpt-3.5/gpt-4) even when using a
+        # model/provider with a very large context window.
+        return max_input_tokens_override
     if model in ['gpt-4', 'gpt-4-0613']:
         num_tokens_limit = 8192 -1500 # 1500 for response
     elif model in ['gpt-3.5-turbo-16k', 'gpt-3.5-turbo-16k-0613']:
@@ -56,7 +67,9 @@ def get_token_limit(model='gpt-4-turbo'):
     elif model == "gpt-4-turbo":
         num_tokens_limit = 128000 -1500
     else:
-        raise NotImplementedError(f"""get_token_limit() is not implemented for model {model}.""")
+        # Generic fallback so any avalai.com-hosted model name works
+        print(f"Warning: unknown model '{model}' for get_token_limit(). Using default limit 128000-1500.")
+        num_tokens_limit = 128000 - 1500
     return num_tokens_limit
 
 
@@ -84,8 +97,8 @@ def split_rules_list(rule_list, token_limit, model='gpt-4-turbo'):
     return output_list
 
 
-def split_response_list(content_list, summarize_prompt, model='gpt-4-turbo'):
-    token_limitation = get_token_limit(model)  # Get input token limitation for current model
+def split_response_list(content_list, summarize_prompt, model='gpt-4-turbo', max_input_tokens_override=None):
+    token_limitation = get_token_limit(model, max_input_tokens_override)  # Get input token limitation for current model
     all_rules_content = '\n'.join(content_list)
     formatted_all_response = summarize_prompt.format_map({'instruction': all_rules_content.strip()})
     token_num_all_response = num_tokens_from_message(formatted_all_response, model)
@@ -101,7 +114,7 @@ def split_response_list(content_list, summarize_prompt, model='gpt-4-turbo'):
 
 def load_rule_file(input_file_path):
     
-    with open(input_file_path, 'r') as f:
+    with open(input_file_path, 'r', encoding='utf-8') as f:
         content = f.read()
         
     rule_file_list = content.split("\n\n================================\n\n")
@@ -124,12 +137,16 @@ def main():
         "Rule X+1: .......\n"
         "----------Please Summarise Based on the Context Below--------------"
         "\n{instruction}")
-    splitted_response_list = split_response_list(rule_file_list, summarize_prompt)
+    splitted_response_list = split_response_list(
+        rule_file_list, summarize_prompt, model=args.summarize_model,
+        max_input_tokens_override=args.max_input_tokens
+    )
     response_list = []
     for rule_list in splitted_response_list:
         rule_content = '\n'.join(rule_list)
         input_content = summarize_prompt.format_map({'instruction': rule_content.strip()})
-        response = query(input_content, args.api_key, model='gpt-4-turbo')
+        response = query(input_content, args.api_key, args.api_base, model=args.summarize_model,
+                          max_tokens_response=args.max_tokens_response)
         response_list.extend(response.split('\n'))
     
     output_folder = os.path.join(args.output_folder, args.input_model_folder, args.dataset)
@@ -140,7 +157,7 @@ def main():
     output_file = os.path.join(output_folder, output_file_name)
 
     print(f"Writing file {output_file_name}")
-    with open(output_file, 'w') as f:
+    with open(output_file, 'w', encoding='utf-8') as f:
         for res in response_list:
             f.write(res)
             f.write('\n')
@@ -154,7 +171,23 @@ if __name__ == '__main__':
     parser.add_argument('--subtask', type=str, default='', help='subtask for sider/tox21/qm9')
     parser.add_argument('--list_num', type=int, default=30, help='number of lists for model inference')
     parser.add_argument('--output_folder', type=str, default='summarized_inference_rules', help="summarized rules folder")
-    parser.add_argument('--api_key', type=str, default="", help="Openai API Key")
+    parser.add_argument('--api_key', type=str, default="", help="Openai/avalai API Key")
+    parser.add_argument('--api_base', type=str, default='https://api.openai.com/v1',
+                         help='API base url (set to your avalai.com endpoint to use avalai)')
+    parser.add_argument('--summarize_model', type=str, default='gpt-4-turbo',
+                         help='Model used to summarize rules (any model your API provider supports)')
+    parser.add_argument('--max_tokens_response', type=int, default=4096,
+                         help='Max output tokens requested per summarization API call. '
+                              'Some third-party gateways silently apply a small default '
+                              '(e.g. 256-1024) when this is omitted, truncating the summary '
+                              'to only a few rules. Increase this if your summarized output '
+                              'still looks cut off.')
+    parser.add_argument('--max_input_tokens', type=int, default=None,
+                         help='Optional override for the input chunk size (in tokens) used to '
+                              'batch raw responses before summarization. Leave unset to use the '
+                              'automatic per-model limit. Set this to a smaller value (e.g. 6000) '
+                              'to force the same multi-chunk summarization behavior the original '
+                              'paper used with gpt-4/gpt-3.5, which can improve rule coverage '
+                              'when using very-large-context models/gateways.')
     args = parser.parse_args()
     main()
-

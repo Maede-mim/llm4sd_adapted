@@ -1,0 +1,121 @@
+def rule_molecular_weight(mol):
+    return rdMolDescriptors.CalcExactMolWt(mol)
+
+def rule_logP(mol):
+    return rdMolDescriptors.CalcCrippenDescriptors(mol)[0]  # Returns logP
+
+def rule_hb_donors(mol):
+    return rdMolDescriptors.CalcNumHBD(mol)
+
+def rule_hb_acceptors(mol):
+    return rdMolDescriptors.CalcNumHBA(mol)
+
+def rule_polar_surface_area(mol):
+    return rdMolDescriptors.CalcTPSA(mol)
+
+def rule_rotatable_bonds(mol):
+    return rdMolDescriptors.CalcNumRotatableBonds(mol)
+
+def rule123456_aromatic_rings(mol):
+    return rdMolDescriptors.CalcNumAromaticRings(mol)
+
+def rule789012_basic_nitrogens(mol):
+    return sum(1 for atom in mol.GetAtoms() if atom.GetAtomicNum() == 7 and atom.GetFormalCharge() == 0)
+
+def rule345678_overall_charge(mol):
+    return Chem.GetFormalCharge(mol)
+
+def rule901234_functional_groups(mol):
+    functional_groups = ['O', 'N', 'S']  # Example functional groups
+    return sum(1 for atom in mol.GetAtoms() if atom.GetSymbol() in functional_groups)
+
+
+
+def rule135792_molecular_flexibility(mol):
+    return rdMolDescriptors.CalcNumRotatableBonds(mol)
+
+def rule246813_transport_substrates(mol):
+    # Example: Check for known transport substrates (this is a placeholder)
+    transport_substrates = ['C', 'N']  # Example atoms that might indicate transport substrates
+    return sum(1 for atom in mol.GetAtoms() if atom.GetSymbol() in transport_substrates)
+
+def rule975318_large_polar_groups(mol):
+    polar_groups = ['OH', 'NH2', 'COOH']  # Example polar groups
+    count = 0
+    for group in polar_groups:
+        query_mol = Chem.MolFromSmarts(group)
+        if query_mol is not None and mol.HasSubstructMatch(query_mol):
+            count += 1
+    return count
+
+
+def rule864209_pKa(mol):
+    # Placeholder for pKa calculation
+    # In practice, you would need a more sophisticated method to estimate pKa
+    return 7.4  # Returning a neutral pKa for demonstration purposes
+
+def rule12345_small_cyclic_structures(mol):
+    return len([ring for ring in Chem.GetSymmSSSR(mol) if len(ring) <= 5])
+
+def rule67890_fused_rings(mol):
+    return len(Chem.GetMolFrags(mol, asMols=True, sanitizeFrags=False))
+
+def rule111213_halogens(mol):
+    halogens = ['F', 'Cl', 'Br', 'I']
+    return sum(1 for atom in mol.GetAtoms() if atom.GetSymbol() in halogens)
+
+def rule141516_molecular_symmetry(mol):
+    # Placeholder for symmetry number calculation
+    # Since the original method does not exist, we return a default value
+    # You can replace this logic with the actual calculation if needed
+    return 1  # Default value for symmetry number
+
+
+def rule171819_esters_or_amides(mol):
+    esters = Chem.MolFromSmarts('C(=O)O')
+    amides = Chem.MolFromSmarts('C(=O)N')
+    return sum(1 for substructure in [esters, amides] if mol.HasSubstructMatch(substructure))
+
+def rule202122_electronic_distribution(mol):
+    return rdMolDescriptors.CalcExactMolWt(mol)  # Using molecular weight as a proxy for distribution
+
+def rule232425_polar_substituents(mol):
+    polar_substituents = ['O', 'N', 'S']
+    return sum(1 for atom in mol.GetAtoms() if atom.GetSymbol() in polar_substituents)
+
+def rule262728_molecular_shape(mol):
+    return rdMolDescriptors.CalcNumRotatableBonds(mol)  # Using rotatable bonds as a proxy for shape
+
+def rule293031_transporter_recognition(mol):
+    transporter_smarts = ['[C@H]', '[N@]', '[O@]']  # Example SMARTS for transporter recognition
+    return sum(1 for smarts in transporter_smarts if mol.HasSubstructMatch(Chem.MolFromSmarts(smarts)))
+
+def rule25_viscosity(mol):
+    # Placeholder for viscosity calculation; RDKit does not directly calculate viscosity.
+    # You may need to implement a model or use a predefined value based on molecular properties.
+    # For demonstration, we return a dummy value.
+    return 1.0  # Replace with actual viscosity calculation logic if available.
+
+def rule26_lipid_solubility(mol):
+    # Placeholder for lipid solubility calculation; RDKit does not directly calculate lipid solubility.
+    # You may need to implement a model or use a predefined value based on molecular properties.
+    # For demonstration, we return a dummy value.
+    return 1.0  # Replace with actual lipid solubility calculation logic if available.
+
+def rule27_charged_groups(mol):
+    return rdMolDescriptors.CalcNumHBA(mol) + rdMolDescriptors.CalcNumHBD(mol)  # Example logic
+
+def rule28_efflux_interaction(mol):
+    # Placeholder for efflux transporter interaction calculation; RDKit does not directly calculate this.
+    # You may need to implement a model or use a predefined value based on molecular properties.
+    # For demonstration, we return a dummy value.
+    return 0.0  # Replace with actual efflux interaction calculation logic if available.
+
+def rule29_heavy_atoms(mol):
+    return rdMolDescriptors.CalcNumHeavyAtoms(mol)
+
+def rule30_pharmacophores(mol):
+    # Placeholder for pharmacophore presence calculation; RDKit does not directly calculate this.
+    # You may need to implement a model or use a predefined value based on molecular properties.
+    # For demonstration, we return a dummy value.
+    return 0.0  # Replace with actual pharmacophore presence calculation logic if available.

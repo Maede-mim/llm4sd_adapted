@@ -1,0 +1,19 @@
+def rule1_sulfonamide_or_amide(mol):
+    # Check for sulfonamide (S(=O)(=O)N) or amide (C(=O)N) groups
+    sulfonamide = Chem.MolFromSmarts('S(=O)(=O)N')
+    amide = Chem.MolFromSmarts('C(=O)N')
+
+def rule2_fluorinated_aromatic(mol):
+    # Check for fluorinated aromatic rings
+    fluorinated_aromatic = Chem.MolFromSmarts('c1ccccc1F')  # Example for a simple fluorobenzene
+    has_fluorinated_aromatic = mol.HasSubstructMatch(fluorinated_aromatic)
+
+def rule55302_hb_donors1232143(mol):
+    return rdMolDescriptors.CalcNumHBD(mol)
+
+def rule950021_hb_acceptor35749(mol):
+    return rdMolDescriptors.CalcNumHBA(mol)
+
+def rule123456_pos_charged_amino_groups(mol):
+    # Count the number of positively charged nitrogen atoms (e.g., NH3+)
+    return sum(1 for atom in mol.GetAtoms() if atom.GetAtomicNum() == 7 and atom.GetFormalCharge() > 0)

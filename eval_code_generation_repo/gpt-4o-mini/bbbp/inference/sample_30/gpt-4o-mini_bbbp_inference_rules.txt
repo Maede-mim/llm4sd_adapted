@@ -1,0 +1,64 @@
+def rule1_aromatic_rings(mol):
+    return rdMolDescriptors.CalcNumAromaticRings(mol)
+
+def rule2_basic_nitrogen(mol):
+    return sum(1 for atom in mol.GetAtoms() if atom.GetAtomicNum() == 7 and atom.GetFormalCharge() == 0)
+
+def rule55302_hb_donors(mol):
+    return rdMolDescriptors.CalcNumHBD(mol)
+
+def rule950021_hb_acceptors(mol):
+    return rdMolDescriptors.CalcNumHBA(mol)
+
+def rule123456_molecular_weight(mol):
+    mol_weight = rdMolDescriptors.CalcExactMolWt(mol)
+    return mol_weight if mol_weight < 500 else 0
+
+def rule123456_logp(mol):
+    logp = rdMolDescriptors.CalcCrippenDescriptors(mol)[0]  # LogP is the first element
+    return logp if 1 <= logp <= 3 else 0
+
+def rule789012_aliphatic_chain_length(mol):
+    aliphatic_carbons = sum(1 for atom in mol.GetAtoms() if atom.GetAtomicNum() == 6 and atom.GetHybridization() in {Chem.rdchem.HybridizationType.SP3})
+    return aliphatic_carbons
+
+def rule789012_branching(mol):
+    branching_count = sum(1 for atom in mol.GetAtoms() if atom.GetDegree() > 2)
+    return branching_count
+
+def rule12345_functional_groups(mol):
+    # Count the number of carbonyl (C=O), hydroxyl (OH), and amide groups
+    carbonyl_count = len(mol.GetSubstructMatches(Chem.MolFromSmarts('C=O')))
+    hydroxyl_count = len(mol.GetSubstructMatches(Chem.MolFromSmarts('O')) and mol.GetSubstructMatches(Chem.MolFromSmarts('C[OH]')))
+    amide_count = len(mol.GetSubstructMatches(Chem.MolFromSmarts('C(=O)N')))
+
+def rule67890_polarity_lipophilicity(mol):
+    # Count polar functional groups (e.g., -OH, -NH2, -COOH)
+    polar_groups = len(mol.GetSubstructMatches(Chem.MolFromSmarts('O')) and mol.GetSubstructMatches(Chem.MolFromSmarts('N')))
+
+def rule1_aromatic_rings(mol):
+    return rdMolDescriptors.CalcNumAromaticRings(mol)
+
+def rule2_basic_nitrogen(mol):
+    return sum(1 for atom in mol.GetAtoms() if atom.GetAtomicNum() == 7 and atom.GetFormalCharge() == 0)
+
+def rule3_molecular_weight(mol):
+    return rdMolDescriptors.CalcExactMolWt(mol)
+
+def rule3_logp(mol):
+    return rdMolDescriptors.CalcCrippenDescriptors(mol)[0]  # LogP
+
+def rule4_aliphatic_carbons(mol):
+    return sum(1 for atom in mol.GetAtoms() if atom.GetHybridization() in [Chem.rdchem.HybridizationType.SP3])
+
+def rule5_solubility_groups(mol):
+    carbonyl_count = sum(1 for bond in mol.GetBonds() if bond.GetBondTypeAsDouble() == 2 and 
+                         (bond.GetBeginAtom().GetAtomicNum() == 6 or bond.GetEndAtom().GetAtomicNum() == 6))
+    hydroxyl_count = sum(1 for atom in mol.GetAtoms() if atom.GetAtomicNum() == 8 and 
+                         any(neighbor.GetAtomicNum() == 6 for neighbor in atom.GetNeighbors()))
+    return carbonyl_count + hydroxyl_count
+
+def rule6_polarity_lipophilicity(mol):
+    polar_count = sum(1 for atom in mol.GetAtoms() if atom.GetAtomicNum() in [7, 8])  # N and O
+    nonpolar_count = sum(1 for atom in mol.GetAtoms() if atom.GetAtomicNum() == 6)  # C
+    return polar_count - nonpolar_count  # Balance

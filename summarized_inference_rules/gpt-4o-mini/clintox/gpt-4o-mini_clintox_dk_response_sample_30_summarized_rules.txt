@@ -1,0 +1,30 @@
+1**: Molecules with lower structural complexity (fewer rings and functional groups) are more likely to be approved by the FDA (label 1).
+
+These rules can serve as a guideline for predicting FDA approval status based on the structural properties of new molecules, but further validation with a more extensive dataset will be important to strengthen their predictive accuracy.
+1. **Rule 1**: Molecules containing aromatic rings are more likely to be approved by the FDA (Label 1).
+   
+2. **Rule 2**: Molecules that include basic nitrogen atoms (e.g., in amines or ammonium groups) and are not excessively complex tend to have a higher likelihood of FDA approval (Label 1).
+
+3. **Rule 3**: Molecules that avoid highly reactive functional groups (such as isocyanates or certain halogens) and maintain a balanced ratio of functional groups to carbon atoms are more likely to receive FDA approval (Label 1).
+
+4. **Rule 4**: Molecules with one or more hydroxyl groups (-OH) are more likely to be approved by the FDA (Label 1).
+
+5. **Rule 5**: Molecules with fewer than 30 atoms and a maximum of 3 rings or branches are associated with a higher chance of FDA approval (Label 1).
+
+6. **Rule 6**: Molecules containing positively charged groups (e.g., -NH3+, -NH+) are more likely to be approved by the FDA (Label 1).
+
+7. **Rule 7**: Molecules with a higher ratio of saturated carbons to unsaturated carbons, as well as stable ring structures, have a higher likelihood of being approved (Label 1).
+
+8. **Rule 8**: Molecules with fewer complex substituents or simpler structures are more likely to be approved by the FDA (Label 1).
+
+9. **Rule 9**: Molecules that include specific toxic functional groups, such as aromatic amines, sulfonamides, or cyanides, are more likely to fail clinical trials due to toxicity (Label 0).
+
+10. **Rule 10**: Molecules that contain two or more strong electron-withdrawing groups (like -CF3, -NO2) are more likely to fail clinical trials for toxicity reasons (Label 0).
+can often lead to undesirable interactions and toxicity. A balanced charge distribution is preferred for better bioavailability.
+
+### Summary of the Rules
+1. **Avoid Toxic Functional Groups:** Exclude molecules with nitro groups, halogens, or excess amines to reduce the likelihood of failure.
+2. **Limit Structural Complexity:** Favor molecules with fewer than two fused ring systems and fewer than three stereocenters to enhance approval chances.
+3. **Minimize Charged Groups:** Aim for molecules with neutral or balanced charge distributions to lower toxicity risks.
+
+These rules provide a preliminary framework for predicting FDA approval based on structural properties and should be validated with further data analysis for improved accuracy.

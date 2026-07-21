@@ -1,6 +1,7 @@
 import openai
 import time
 import os
+import sys
 import json
 import re
 import multiprocessing
@@ -26,6 +27,8 @@ from sklearn.ensemble import RandomForestClassifier, RandomForestRegressor
 from sklearn.metrics import mean_squared_error
 from sklearn.metrics import roc_auc_score, mean_absolute_error
 
+sys.stdout.reconfigure(encoding='utf-8')
+
 parser = argparse.ArgumentParser()
 parser.add_argument('--dataset', type=str, default='bbbp', help='dataset/task name')
 parser.add_argument('--subtask', type=str, default='', help='subtask of tox21/sider/qm9 dataset')
@@ -34,8 +37,18 @@ parser.add_argument('--knowledge_type', type=str, default='all', help='synthesiz
 parser.add_argument('--list_num', type=int, default=30, help='number of sample lists (30/50) for inference')
 parser.add_argument('--output_dir', type=str, default='eval_result', help='output folder')
 parser.add_argument('--code_gen_folder', type=str, default='eval_code_generation_repo')
-parser.add_argument('--api_key', type=str, default='', help='openai key')
-args = parser.parse_args()
+parser.add_argument('--api_key', type=str, default='', help='openai/avalai key')
+parser.add_argument('--api_base', type=str, default='https://api.openai.com/v1',
+                     help='API base url (set to your avalai.com endpoint to use avalai)')
+parser.add_argument('--gpt_model', type=str, default='gpt-4-turbo',
+                     help='Model name used for code generation calls (any model your API provider supports)')
+parser.add_argument('--max_workers', type=int, default=4,
+                     help='Max parallel worker processes for code generation (capped for Windows stability; '
+                          'this is a parallelism setting only, it does not change the scientific pipeline)')
+# parse_known_args() prevents a crash when this module is re-imported inside Windows
+# multiprocessing worker processes (which pass their own internal bootstrap flags,
+# not your original command line arguments).
+args, _unknown_args = parser.parse_known_args()
 
 prompt = '''Question: Please generate the following rules to code like the following examples. You can define function name by yourself. Please ensure the code is executable! Each rule can have multiple functions! Don't make mistakes like ''rdkit.Chem.rdMolDescriptors' has no attribute 'CalXXX'. Don't skip rules! All functions have to return numbers and takes one argument mol!:
 # Rule 1: Molecule should have a minimum of two hydrogen bond donors
@@ -91,13 +104,17 @@ def load_data(which='train'):
 
 
 # automatically generate code based on prompt
-def auto_gen_code(prompt):
-    openai.api_key = args.api_key
+# NOTE: api_key/api_base/gpt_model are passed explicitly (instead of reading the
+# global `args`) because this function is also invoked inside Windows multiprocessing
+# worker processes, where `args` cannot be reliably re-populated from the real CLI.
+def auto_gen_code(prompt_text, api_key, api_base, gpt_model):
+    openai.api_key = api_key
+    openai.api_base = api_base
     while True:
         try:
             response = openai.ChatCompletion.create(
-                model="gpt-4-turbo",
-                messages=[{"role": "user", "content": prompt}],
+                model=gpt_model,
+                messages=[{"role": "user", "content": prompt_text}],
                 max_tokens=2000,
                 temperature=0.1,
             )
@@ -106,7 +123,7 @@ def auto_gen_code(prompt):
         except Exception as e:
             print(f"An error occurred: {str(e)}")
             time.sleep(2)
-    
+
     generated_code = response.choices[0].message.content
 
     pattern = r"(def [a-zA-Z_][a-zA-Z0-9_]*\(.+\):(?:\n(?:    .+\n)+)+)"
@@ -117,9 +134,10 @@ def auto_gen_code(prompt):
     return generated_code
 
 
-def worker(content):
+def worker(payload):
+    content, api_key, api_base, gpt_model = payload
     temp_prompt = prompt + content
-    return auto_gen_code(temp_prompt)
+    return auto_gen_code(temp_prompt, api_key, api_base, gpt_model)
 
 
 def get_function_code(generated_code, function_name):
@@ -139,14 +157,14 @@ def get_function_code(generated_code, function_name):
 
 def update_temp_py_file(code_repo_dir, old_function_code, rectified_code):
     # read the original file
-    with open(code_repo_dir, 'r') as f:
+    with open(code_repo_dir, 'r', encoding='utf-8') as f:
         file_content = f.read()
 
     # replace the old function definition with the new one
     file_content = file_content.replace(old_function_code, rectified_code)
 
     # write the content back to the file
-    with open(code_repo_dir, 'w') as f:
+    with open(code_repo_dir, 'w', encoding='utf-8') as f:
         f.write(file_content)
 
 
@@ -172,7 +190,7 @@ def validate_functions(generated_code):
     exec(generated_code, globals())
     # Create a file using generated_code
     code_repo_dir = get_code_repo()
-    with open(code_repo_dir, 'w') as f:
+    with open(code_repo_dir, 'w', encoding='utf-8') as f:
         f.write(generated_code)
 
     # Get a list of all the function names in the generated code
@@ -203,7 +221,7 @@ def validate_functions(generated_code):
                     old_function_code = function_code
                 rectify_prompt = ("The function is incorrect. Please rectify the code! Here is the function code and its corresponding error! Please keep the function name unchanged! The function cannot raise errors and can only return number!")
                 rectify_prompt += f"\n\n### Function {function_name}:\n{function_code}\n\n### Error:\n{error_message}\n\n### Rectified Code:"
-                rectified_code = auto_gen_code(rectify_prompt)
+                rectified_code = auto_gen_code(rectify_prompt, args.api_key, args.api_base, args.gpt_model)
 
                 # Update function name based on rectified_code
                 try:  # Try executing the rectified function
@@ -310,7 +328,7 @@ def evaluation(generated_code, valid_function_names):
 
         for seed in seeds:
             # random forest
-            with open('llm4sd_models.json', 'r') as model_parms:
+            with open('llm4sd_models.json', 'r', encoding='utf-8') as model_parms:
                 best_models = json.load(model_parms)
             if args.dataset in ['sider', 'tox21']:
                 best_params = best_models[args.dataset][args.subtask]
@@ -335,7 +353,7 @@ def evaluation(generated_code, valid_function_names):
         # store the results
         file_name = f'{args.model}_{args.dataset}{subtask_name}_{args.knowledge_type}_rules_test_roc_auc.txt'
         file_path = os.path.join(result_folder, file_name)
-        with open(file_path, 'w') as f:
+        with open(file_path, 'w', encoding='utf-8') as f:
             for item in average_roc_auc_test:
                 f.write("%s\n" % item)
             f.write(f"\n\nAverage test ROC-AUC: {np.mean(average_roc_auc_test)} \n")
@@ -344,7 +362,7 @@ def evaluation(generated_code, valid_function_names):
         rmse_test_list = []
         rmse_valid_list = []
         for seed in seeds:
-            with open('llm4sd_models.json', 'r') as model_parms:
+            with open('llm4sd_models.json', 'r', encoding='utf-8') as model_parms:
                 best_models = json.load(model_parms)
             best_params = best_models[args.dataset]
             best_params['random_state'] = seed
@@ -367,7 +385,7 @@ def evaluation(generated_code, valid_function_names):
         # store the results
         file_name = f'{args.model}_{args.dataset}_{args.knowledge_type}_rules_test_rmse.txt'
         file_path = os.path.join(result_folder, file_name)
-        with open(file_path, 'w') as f:
+        with open(file_path, 'w', encoding='utf-8') as f:
             for item in rmse_test_list:
                 f.write("%s\n" % item)
             f.write(f"\n\nAverage test RMSE: {np.mean(rmse_test_list)} \n")
@@ -406,7 +424,7 @@ def evaluation(generated_code, valid_function_names):
         # store the results
         file_name = f'{args.model}_{args.subtask}_{args.knowledge_type}_rules_test_mae.txt'
         file_path = os.path.join(result_folder, file_name)
-        with open(file_path, 'w') as f:
+        with open(file_path, 'w', encoding='utf-8') as f:
             for item in mae_test_list:
                 f.write("%s\n" % item)
             f.write(f"\n\nAverage test MAE: {np.mean(mae_test_list)} \n")
@@ -417,12 +435,20 @@ def evaluation(generated_code, valid_function_names):
 
 def reward_calculation(contents):
     max_tries = 3
+    # Cap parallelism: on Windows, each worker process re-imports rdkit/mordred/sklearn/openai
+    # from scratch, so an uncapped multiprocessing.cpu_count() pool (especially inside a retry
+    # loop) can spawn far too many heavy processes at once and exhaust system memory.
+    max_workers = max(1, min(multiprocessing.cpu_count(), args.max_workers))
     for i in range(max_tries):
         solve_flag = False
         try:
-            pool = multiprocessing.Pool(multiprocessing.cpu_count())
-            generated_code_list = pool.map(worker, contents)
-            
+            payloads = [(c, args.api_key, args.api_base, args.gpt_model) for c in contents]
+            # Using a context manager guarantees pool.terminate()/join() runs even if
+            # pool.map() raises an exception, preventing leaked/zombie worker processes
+            # from piling up across retries (a major cause of system slowdowns on Windows).
+            with multiprocessing.Pool(max_workers) as pool:
+                generated_code_list = pool.map(worker, payloads)
+
             # obtain the first element of each tuple
             generated_code_list_result = [x for x in generated_code_list]
             generated_code = '\n'.join(generated_code_list_result)
@@ -442,7 +468,7 @@ def reward_calculation(contents):
     # prine number of function names
     print('number of generated functions: ', len(valid_function_names))
     code_repo_dir = get_code_repo()
-    with open(code_repo_dir, 'r') as f:
+    with open(code_repo_dir, 'r', encoding='utf-8') as f:
         generated_code = f.read()
     evaluation(generated_code, valid_function_names)
     return generated_code
@@ -494,25 +520,28 @@ def get_synthesize_inference_code():
     if not os.path.exists(synthesize_filename) or not os.path.exists(inference_filename):
         raise NotImplementedError(f"Please run synthesize code and inference code first")
 
-    with open(synthesize_filename, 'r') as f:
+    with open(synthesize_filename, 'r', encoding='utf-8') as f:
         synthesize_code = f.read()
 
-    with open(inference_filename, 'r') as f:
+    with open(inference_filename, 'r', encoding='utf-8') as f:
         inference_code = f.read()
     all_generated_code = synthesize_code + '\n' + inference_code
     return all_generated_code
 
 
 if __name__ == '__main__':
+    # Standard Windows safety net for multiprocessing (no-op on non-frozen scripts, harmless).
+    multiprocessing.freeze_support()
+
     if args.knowledge_type == 'synthesize':
         syn_file_path = get_synthesize_file_path()
-        with open(syn_file_path, 'r') as f:
+        with open(syn_file_path, 'r', encoding='utf-8') as f:
             content = f.read()
         contents = split_string_into_parts(content)
         reward_calculation(contents)
     elif args.knowledge_type == 'inference':
         infer_file_path = get_inference_file_path()
-        with open(infer_file_path, 'r') as f:
+        with open(infer_file_path, 'r', encoding='utf-8') as f:
             content = f.read()
         contents = split_string_into_parts(content)
         reward_calculation(contents)

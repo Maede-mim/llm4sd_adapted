@@ -194,7 +194,7 @@ def main():
     if not os.path.exists(args.output_folder):
         os.makedirs(args.output_folder)
     output_filename = os.path.join(args.output_folder, f'{args.task}_prompt.json')
-    with open(output_filename, 'w') as f:
+    with open(output_filename, 'w', encoding='utf-8') as f:
         json.dump(prompt_dict, f, indent=2)
 
 

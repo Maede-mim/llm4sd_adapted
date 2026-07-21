@@ -1,0 +1,77 @@
+def rule1_aromatic_rings(mol):
+    return rdMolDescriptors.CalcNumAromaticRings(mol)
+
+def rule2_basic_nitrogen(mol):
+    return sum(1 for atom in mol.GetAtoms() if atom.GetAtomicNum() == 7 and atom.GetDegree() > 0)
+
+def rule3_reactive_groups(mol):
+    reactive_groups = ['N=C=O', 'C#N', 'C-Cl', 'C-Br', 'C-I']
+    num_reactive = sum(1 for group in reactive_groups if mol.HasSubstructMatch(Chem.MolFromSmarts(group)))
+    num_carbons = rdMolDescriptors.CalcNumAtoms(mol)  # Corrected this line
+    return num_carbons - num_reactive  # Return the difference as a measure of complexity
+
+
+def rule4_hydroxyl_groups(mol):
+    return sum(1 for atom in mol.GetAtoms() if atom.GetAtomicNum() == 8 and atom.GetDegree() > 0)
+
+def rule5_atom_ring_count(mol):
+    num_atoms = mol.GetNumAtoms()
+    num_rings = len(Chem.GetSymmSSSR(mol))
+    if num_atoms < 30 and num_rings <= 3:
+        return 1  # Higher chance of FDA approval
+    return 0  # Lower chance of FDA approval
+
+def rule6_positive_charge_count(mol):
+    positive_charges = sum([atom.GetFormalCharge() > 0 for atom in mol.GetAtoms()])
+    return positive_charges  # Return the count of positively charged groups
+
+def rule7_saturated_unsaturated_ratio(mol):
+    saturated_carbons = sum([1 for atom in mol.GetAtoms() if atom.GetHybridization() in {Chem.rdchem.HybridizationType.SP3}])
+    unsaturated_carbons = sum([1 for atom in mol.GetAtoms() if atom.GetHybridization() in {Chem.rdchem.HybridizationType.SP2, Chem.rdchem.HybridizationType.SP}])
+    if unsaturated_carbons > 0:
+        return saturated_carbons / unsaturated_carbons  # Return the ratio
+    return float('inf')  # If no unsaturated carbons, return infinity
+
+def rule8_complexity(mol):
+    # A simple heuristic: count the number of heavy atoms (non-hydrogens) and branches
+    num_heavy_atoms = sum(1 for atom in mol.GetAtoms() if atom.GetAtomicNum() > 1)
+    num_branches = len(Chem.GetMolFrags(mol, asMols=True)) - 1  # Number of fragments minus one
+    if num_heavy_atoms <= 10 and num_branches <= 2:
+        return 1  # Simpler structure
+    return 0  # More complex structure
+
+def rule9_toxic_functional_groups(mol):
+    toxic_groups = ['N', 'S', 'C#N']  # Example toxic groups
+    toxic_count = 0
+    for group in toxic_groups:
+        if mol.HasSubstructMatch(Chem.MolFromSmarts(group)):
+            toxic_count += 1
+    return toxic_count  # Return the count of toxic functional groups
+
+def rule55302_hb_donors(mol):
+    return rdMolDescriptors.CalcNumHBD(mol)
+
+def rule950021_hb_acceptors(mol):
+    return rdMolDescriptors.CalcNumHBA(mol)
+
+def rule10_strong_electron_withdrawing_groups(mol):
+    # Define strong electron-withdrawing groups
+    ew_groups = ['CF3', 'NO2', 'CN', 'C=O', 'SO2', 'N=O']
+    count = 0
+
+def rule4_fused_ring_systems(mol):
+    try:
+        # Get the number of rings in the molecule
+        num_rings = rdMolDescriptors.CalcNumRings(mol)
+        
+        # You can implement a custom logic here to count fused rings if needed
+        # For now, we will just return the number of rings
+        return num_rings
+    except Exception as e:
+        # In case of any error, return 0
+        return 0
+
+
+
+
+
