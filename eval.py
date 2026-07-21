@@ -109,7 +109,14 @@ def exec_code(generated_code, smiles_list, valid_function_names):
 
 
 def dropna(X):
+    """
+    Drop feature columns that contain NaN OR infinite values.
+    See code_gen_and_eval.py for the detailed explanation of why +/-inf is now
+    handled the same way NaN was already being handled (prevents a downstream
+    'Input X contains infinity...' crash in StandardScaler/RandomForest).
+    """
     X = pd.DataFrame(X)
+    X = X.replace([np.inf, -np.inf], np.nan)
     X = X.dropna(axis=1)
     X = X.values.tolist()
     return X

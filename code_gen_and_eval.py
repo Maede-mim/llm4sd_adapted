@@ -278,7 +278,21 @@ def exec_code(smiles_list, valid_function_names):
 
 
 def dropna(X):
+    """
+    Drop feature columns that contain NaN OR infinite values.
+
+    NOTE: The original function only dropped columns containing NaN. Auto-generated
+    rule functions (e.g. ratios like feature_count / atom_count) can occasionally
+    produce +inf/-inf (e.g. division by zero for degenerate molecules), which
+    otherwise crashes StandardScaler/RandomForest downstream with:
+    "ValueError: Input X contains infinity or a value too large for dtype('float64')".
+    This mirrors the same safeguard the original authors already applied for the
+    qm9 branch (np.nan_to_num(..., posinf=0, neginf=0)), just applied consistently
+    here by treating +/-inf the same way NaN was already being treated (drop the
+    column). No hyperparameters, dataset splits, or model configs are affected.
+    """
     X = pd.DataFrame(X)
+    X = X.replace([np.inf, -np.inf], np.nan)
     X = X.dropna(axis=1)
     X = X.values.tolist()
     return X
